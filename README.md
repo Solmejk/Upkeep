@@ -47,6 +47,7 @@ On first launch, add Moxfield's user-agent under **Settings → Moxfield access*
 - A welcome message and your **Game Tracker summary**:
   - your Elo, games, wins and win rate;
   - your best deck, shown with its commander's art.
+- **Commander of the day:** a legendary creature from your collection, a new one each day.
 - **Showcases:** your own collections of favourite cards, such as artist proofs or a set you're completing. Pick one from the dropdown, or choose "+ New showcase…" to make one.
 
 ### Decks
@@ -65,6 +66,7 @@ On first launch, add Moxfield's user-agent under **Settings → Moxfield access*
 - **Collection value over time:** a chart with one point per price update.
 - **Biggest movers:** the biggest riser and faller, by value (€) and by percentage (cards worth €1+), since the last price update or over the last week, month, year or all time.
 - **Card popup:** the card at full size, which of your decks use it, and a **price history chart** for that printing.
+- **Tags:** the tag button under Flip on any card popup lets you put your own tags on a card (several per card). It suggests the tags you've already used. Tags belong to the card name, so all printings share them. Search with `tag:ramp` (contains), `tag="to trade"` (exact) or `is:tagged`.
 
 ### Game Tracker
 Track game results for your playgroup.
@@ -90,6 +92,9 @@ Track game results for your playgroup.
   - Draws change nothing.
   - Player Elo and deck Elo are tracked separately, and both are recalculated from all games, so editing an old game updates everything.
 
+### Availability
+- **Availability Checker** (its own sidebar tab): paste any Moxfield deck link to see which cards you own and have free, which are already in another active deck, and which you're missing. Missing cards are priced, and the result can be exported.
+
 ### Other Apps
 - **Purchases:** import a **Cardmarket purchase PDF**.
   - Every card is looked up on Scryfall and the purchase is saved like a small collection, with the same grid, search and stats.
@@ -101,12 +106,11 @@ Track game results for your playgroup.
   - Pick a deck and how many copies of each token you want (2 by default).
   - You get an A4 Word document with the tokens at real card size (63.5 × 88.9 mm, turned sideways), two per row, with square corners and crop marks, using full-resolution Scryfall images and your default token printings.
   - A page preview shows exactly how it will print. Print at 100% ("Actual size").
-- **Availability Checker:** paste any Moxfield deck link to see which cards you own and have free, which are already in another active deck, and which you're missing. Missing cards are priced, and the result can be exported.
 
 ### Settings
 - **Sync → Refresh all:**
   - Fetches your profile, collection and decks from Moxfield, plus collection prices from Scryfall.
-  - **Refresh prices** only asks Scryfall: your cards stay as last synced or imported. Prices also update on their own once a day (at startup, or at midnight if Upkeep is left open), so you rarely need it.
+  - **Refresh prices** only asks Scryfall: your cards stay as last synced or imported. Prices also update on their own as soon as Scryfall publishes new ones (Upkeep checks at startup and every half hour), so you rarely need it. If Scryfall hasn't published new prices, it says when it last did.
   - **View log** shows when each was last synced.
   - While a sync runs, from any screen, the bottom of the sidebar shows what it's fetching (profile, deck list, collection pages, decks, prices), how far it has got and about how long is left.
 - **Moxfield access:** paste the private user-agent Moxfield issued for Upkeep. It's stored encrypted for your Windows account (it can't be read on another PC or account), never shown again, logged or uploaded, and can be replaced or removed. Without it Upkeep doesn't contact Moxfield at all.
@@ -125,7 +129,7 @@ The **downloaded app** keeps everything in `%APPDATA%\Upkeep`; **running from so
 | Folder | Contents | Cleared by "Clear cache"? |
 |---|---|---|
 | `cache/` | Moxfield data, card images, Scryfall prices, the sync log | Yes, everything except the sync log, by category |
-| `data/` | Things you made, plus the encrypted Moxfield user-agent (`moxfield_access.bin`): showcases, custom card images, purchases, the game tracker, value and price history, default token printings | **Never** |
+| `data/` | Things you made, plus the encrypted Moxfield user-agent (`moxfield_access.bin`): showcases, card tags, custom card images, purchases, the game tracker, value and price history, default token printings | **Never** |
 | `logs/` | `current.log` (this session) and `previous.log` (the one before): everything the app prints, errors and crash tracebacks, timestamped. Settings → Logs → Open log folder | No — each start replaces `previous.log` |
 
 To move from running the source to the downloaded app (or back), copy the `data/` folder across — the cache refills itself.
@@ -138,7 +142,7 @@ To move from running the source to the downloaded app (or back), copy the `data/
   - only one Upkeep runs at a time, so two windows can't add up to more than the limit (starting it again brings the open window forward);
   - no deck building in Upkeep (that's the separate Upkeep Builder), and Upkeep stays free. If Moxfield can't be reached, import its CSV export instead (Settings → Import from Moxfield export).
 - **Scryfall:**
-  - **Collection prices** are separate from the collection: fetched automatically once a day, on the first start of a new day (about 45 batch requests for 3,000+ printings). Scryfall updates its prices daily, and Moxfield's prices can lag a day or more behind. Refreshing or importing the collection only fetches prices for cards that are new.
+  - **Collection prices** are separate from the collection: fetched automatically whenever Scryfall has new ones (about 45 batch requests for 3,000+ printings). Scryfall updates its prices once a day at no fixed time, so Upkeep asks when it last did (one small request, at startup and every half hour) and only fetches when that changed. If that check fails, it fetches once per calendar day instead. and Moxfield's prices can lag a day or more behind. Refreshing or importing the collection only fetches prices for cards that are new.
   - **Card lookups** for purchases and collection CSV imports use batch requests of 75 cards.
   - **Requests are throttled** to 2 per second across the whole app; if Scryfall still answers "too many requests" (429), the app waits and retries.
   - **Card images** come from Scryfall's image servers, which aren't rate-limited like the API, and are cached on disk.

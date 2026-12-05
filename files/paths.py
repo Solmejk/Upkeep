@@ -55,6 +55,7 @@ DECK_LANGUAGES_PATH = DATA_DIR / "deck_languages.json"  # confirmed card languag
 MOXFIELD_ACCESS_PATH = DATA_DIR / "moxfield_access.bin"
 MOXFIELD_PAUSE_PATH = DATA_DIR / "moxfield_pause.json"  # Moxfield requests paused until (after a 429 / 403)
 SHOWCASES_PATH = DATA_DIR / "showcases.json"  # Home screen showcases
+CARD_TAGS_PATH = DATA_DIR / "card_tags.json"  # your tags per card name, see models.card_tags
 GAME_TRACKER_PATH = DATA_DIR / "game_tracker.json"  # players + games, see models.game_tracker
 TOKEN_PRINTINGS_PATH = DATA_DIR / "token_printings.json"  # chosen default printing per token
 PRICE_HISTORY_PATH = DATA_DIR / "price_history.json"  # per-printing prices per day, see models.price_history

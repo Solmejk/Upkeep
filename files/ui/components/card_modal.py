@@ -16,7 +16,7 @@ from languages import DEFAULT_LANGUAGE, deck_card_language, language_name
 from ui.components.image_tile import round_pixmap
 from ui.components.overlay_modal import OverlayModal
 from ui.components.value_chart import ValueChart
-from models import price_history, token_printings
+from models import card_tags, price_history, token_printings
 from paths import ASSETS_DIR
 from ui.icon_utils import tinted_icon
 from ui import theme
@@ -54,6 +54,7 @@ class CardModal(OverlayModal):
     behavior (outside-click, Esc, close button)."""
 
     token_printing_changed = Signal()  # a token's default printing was set / removed
+    tags_changed = Signal()  # the shown card's tags were edited (already saved)
 
     def __init__(self, parent=None):
         """Builds the (initially empty/hidden) popout chrome — image slot,
@@ -109,6 +110,16 @@ class CardModal(OverlayModal):
         # transparent" would otherwise cascade onto it and drop the dark
         # circle (an ancestor's widget style beats the app stylesheet).
         self._flip_btn.setStyleSheet(FLIP_BUTTON_STYLE)
+
+        # Tags: the same round button, under Flip — your own tags on the card
+        self._tag_btn = QToolButton(self._image_label)
+        self._tag_btn.setObjectName("tagCardButton")
+        self._tag_btn.setIconSize(QSize(18, 18))
+        self._tag_btn.setFixedSize(FLIP_BUTTON_SIZE, FLIP_BUTTON_SIZE)
+        self._tag_btn.setCursor(Qt.PointingHandCursor)
+        self._tag_btn.move(CARD_IMG_WIDTH - FLIP_BUTTON_SIZE - 10, 10 + FLIP_BUTTON_SIZE + 8)
+        self._tag_btn.clicked.connect(self._edit_tags)
+        self._tag_btn.setStyleSheet(FLIP_BUTTON_STYLE)
         self._card = None
         self._flipped = False
 
@@ -127,6 +138,12 @@ class CardModal(OverlayModal):
         self._language_label.setObjectName("cardModalMeta")
         self._language_label.setAlignment(Qt.AlignCenter)
         inner_layout.addWidget(self._language_label)
+
+        self._tags_label = QLabel()  # "Tags: ramp · cheap" — hidden without tags
+        self._tags_label.setObjectName("cardModalMeta")
+        self._tags_label.setAlignment(Qt.AlignCenter)
+        self._tags_label.setWordWrap(True)
+        inner_layout.addWidget(self._tags_label)
 
         # Price over time for this printing (+ finish) — collection cards
         # only (others have no history); see models.price_history
@@ -198,6 +215,7 @@ class CardModal(OverlayModal):
             self._language_label.setText(f"Language: {language_name(deck_card_language(card))}")
 
         self._token_printing_btn.setVisible(bool(card.get("uid")))  # deck tokens carry a uid
+        self._show_tags()
 
         foil = bool(card.get("isFoil")) or str(card.get("finish", "")).lower() in ("foil", "etched")
         history = price_history.series(card["scryfall_id"], foil) if card.get("scryfall_id") else []
@@ -238,6 +256,29 @@ class CardModal(OverlayModal):
         if TokenPrintingDialog(self.window(), self._card).exec():
             self.show_card(token_printings.apply(self._card))
             self.token_printing_changed.emit()
+
+    def _show_tags(self):
+        """The card's tags under its details, and the tag button lit
+        (orange) when it has any."""
+        tags = card_tags.tags_for(self._card["name"])
+        self._tags_label.setText("Tags: " + " · ".join(tags))
+        self._tags_label.setVisible(bool(tags))
+        self._tag_btn.setIcon(tinted_icon(ASSETS_DIR / "tag.png", theme.ACCENT if tags else theme.TEXT, size=18))
+        self._tag_btn.setToolTip("Tags: " + ", ".join(tags) + " — click to edit" if tags else "Add tags")
+
+    def _edit_tags(self):
+        """Tag button: the tag editor for this card. Saved as you go."""
+        from ui.components.tag_dialog import TagDialog
+        if self._card is None:
+            return
+        dialog = TagDialog(self.window(), self._card["name"])
+        dialog.tags_changed.connect(self._on_tags_changed)
+        dialog.exec()
+
+    def _on_tags_changed(self):
+        self._show_tags()
+        self._resize_to_fit()  # the tags line may have appeared / wrapped
+        self.tags_changed.emit()
 
     def _set_image(self, path):
         if not path:

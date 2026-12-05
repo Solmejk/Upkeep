@@ -1,5 +1,5 @@
 """MainWindow: the app's top-level window. Owns the sidebar, the screen
-stack (Home/Decks/Collection/Game Tracker/Other Apps/Settings + the on-demand
+stack (Home/Decks/Collection/Game Tracker/Availability/Other Apps/Settings + the on-demand
 DeckDetail screen), and the two shared popouts (CardModal, ExportModal).
 Also owns every cross-screen flow that doesn't belong to a single
 screen: login, logout, cache-clear, Moxfield refresh, and rebuilding the
@@ -22,6 +22,7 @@ from ui.screens.deck_detail import DeckDetailScreen
 from ui.screens.collection import CollectionScreen
 from ui.screens.settings import SettingsScreen
 from ui.screens.other_apps import OtherAppsScreen
+from ui.screens.availability import AvailabilityScreen
 from ui.screens.game_tracker import GameTrackerScreen
 from ui.components.card_modal import CardModal
 from ui.components.export_modal import ExportModal
@@ -32,7 +33,6 @@ from ui.update_flow import UpdateFlow
 import clear_cache
 import paths
 import progress
-import scryfall_prices
 import scryfall
 import session
 import sync
@@ -65,6 +65,7 @@ class MainWindow(QMainWindow):
         self.decks_screen = self._new_decks_screen()
         self.collection_screen = self._new_collection_screen()
         self.game_tracker_screen = GameTrackerScreen(app)
+        self.availability_screen = AvailabilityScreen(app)
         self.other_apps_screen = OtherAppsScreen(app)
         self.settings_screen = SettingsScreen(app)
 
@@ -74,6 +75,7 @@ class MainWindow(QMainWindow):
         self._add_page("Decks",        self.decks_screen)
         self._add_page("Collection",   self.collection_screen)
         self._add_page("Game Tracker", self.game_tracker_screen)
+        self._add_page("Availability", self.availability_screen)
         self._add_page("Other Apps",   self.other_apps_screen)
         self._add_page("Settings",     self.settings_screen)
 
@@ -109,11 +111,13 @@ class MainWindow(QMainWindow):
         self.deck_detail_screen.card_clicked.connect(self.card_modal.show_card)
         self.deck_detail_screen.tracker_deck_clicked.connect(self._show_tracker_deck)
         self.card_modal.token_printing_changed.connect(self._on_token_printing_changed)
+        self.card_modal.tags_changed.connect(lambda: self.collection_screen.refilter())  # a tag: search
         self.other_apps_screen.card_clicked.connect(self.card_modal.show_card)
+        self.availability_screen.card_clicked.connect(self.card_modal.show_card)
 
         # Export modal (availability screen)
         self.export_modal = ExportModal(self)
-        self.other_apps_screen.export_requested.connect(self.export_modal.show_export)  # Availability Checker
+        self.availability_screen.export_requested.connect(self.export_modal.show_export)
 
         # Player popout (Game Tracker: click a player's name)
         self.player_modal = PlayerModal(self)
@@ -132,9 +136,10 @@ class MainWindow(QMainWindow):
         self.sidebar.update_requested.connect(self.update_flow.offer)
         self.settings_screen.install_update_requested.connect(self.update_flow.offer)
         self.settings_screen.check_updates_requested.connect(lambda: self.update_flow.check(manual=True))
-        # Prices: from Scryfall once a day, on their own — the collection
-        # itself only changes when you refresh / import it. Checked shortly
-        # after startup, then every half hour (for a window left open overnight).
+        # Prices: from Scryfall on their own, whenever it has published new
+        # ones (once a day, at no fixed time) — the collection itself only
+        # changes when you refresh / import it. Checked shortly after
+        # startup, then every half hour (one small request when nothing's new).
         QTimer.singleShot(2000, self._daily_prices)
         self._price_timer = QTimer(self)
         self._price_timer.setInterval(30 * 60 * 1000)
@@ -263,25 +268,24 @@ class MainWindow(QMainWindow):
         )
 
     def _daily_prices(self):
-        """Fetches today's prices from Scryfall in the background if that
-        hasn't happened yet today (scryfall_prices.needs_daily_refresh) —
-        quietly: no message, a failure is only logged and tried again at
-        the next check. Skipped while logged out, without a collection, or
-        while another sync runs."""
+        """In the background: asks Scryfall whether it has new prices and
+        fetches them if so (sync.daily_prices) — quietly: no message, a
+        failure is only logged and tried again at the next check. Skipped
+        while logged out, without a collection, or while another sync runs."""
         user = self.app.user if self.app.is_logged_in else None
         collection = user.collection if user is not None else None
-        if (collection is None or not collection.cards or self._refresh_in_progress
-                or not scryfall_prices.needs_daily_refresh()):
+        if collection is None or not collection.cards or self._refresh_in_progress:
             return
         self._refresh_in_progress = True
         self.settings_screen.set_refresh_enabled(False)
-        run_in_background(lambda: sync.refresh_prices(user, "Daily prices"), self._bg_tasks,
+        run_in_background(lambda: sync.daily_prices(user), self._bg_tasks,
                           on_finished=self._on_daily_prices_done, on_failed=self._on_daily_prices_failed)
 
-    def _on_daily_prices_done(self, _summary):
+    def _on_daily_prices_done(self, summary):
         self._refresh_in_progress = False
         self.settings_screen.set_refresh_enabled(True)
-        self._rebuild_data_screens()  # show the new prices
+        if summary is not None:  # None: Scryfall had nothing new
+            self._rebuild_data_screens()  # show the new prices
 
     def _on_daily_prices_failed(self, _message):
         self._refresh_in_progress = False  # (the error is in the session and sync logs)

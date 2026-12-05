@@ -3,9 +3,13 @@ day or more behind — Scryfall updates once a day).
 
 Prices are separate from the collection: the collection only changes when
 you refresh it from Moxfield or import an export, but prices are fetched
-on their own once a day — the app does it at startup (and at midnight if
-it's left open) whenever needs_daily_refresh(), or with Settings → Sync →
-Refresh prices. refresh() looks up every printing's prices with Scryfall's
+on their own whenever Scryfall has new ones. Scryfall refreshes its prices
+once a day at no fixed time (and now and then late), so the app asks when
+it last did (scryfall.prices_updated_at — one small request) at startup
+and every half hour, and fetches only when that changed
+(needs_daily_refresh). If that check fails, it falls back to fetching
+once per calendar day. Settings → Sync → Refresh prices does the same on
+demand. refresh() looks up every printing's prices with Scryfall's
 batch endpoint (75 cards per request, through scryfall.py's shared rate
 limiter — ~45 requests for a 3,000+ printing collection) and saves them to
 cache/collection_prices.json. A collection refresh / import then only asks
@@ -42,33 +46,55 @@ def _to_float(value):
     return float(value) if value not in (None, "") else None
 
 
-def needs_daily_refresh() -> bool:
-    """True if the last full price fetch wasn't today (or never ran) —
-    the app then fetches prices on its own (MainWindow, at startup and
-    when the date changes while it's open)."""
-    return _load()["fetched"] != date.today().isoformat()
+def needs_daily_refresh(scryfall_updated: str | None = None) -> bool:
+    """True if a full price fetch would bring new prices: Scryfall updated
+    them (scryfall_updated, from scryfall.prices_updated_at) since the
+    last full fetch, or nothing was ever fetched. Without scryfall_updated
+    (the check failed): if the last full fetch wasn't today."""
+    saved = _load()
+    if not saved["fetched"]:
+        return True
+    if scryfall_updated:
+        return scryfall_updated != saved.get("scryfall_updated")
+    return saved["fetched"] != date.today().isoformat()
 
 
-def refresh(entries: list, only_new: bool = False) -> str:
+def describe_update(scryfall_updated: str | None) -> str:
+    """ "2026-12-05 10:06 UTC" from Scryfall's updated_at ("" if unknown)."""
+    if not scryfall_updated:
+        return ""
+    return scryfall_updated[:16].replace("T", " ") + " UTC"
+
+
+def refresh(entries: list, only_new: bool = False, scryfall_updated: str | None = None) -> str:
     """Fetches Scryfall prices for the collection's printings — all of
     them once a day, else only ones not fetched yet. only_new: just the
     printings without a saved price (after a collection refresh / import
     brought in new cards), leaving the daily full fetch to its schedule.
-    Returns a short summary for the sync log. Raises on network errors
-    (the collection keeps the prices it has then)."""
+    scryfall_updated: when Scryfall last updated its prices (see
+    needs_daily_refresh); a full fetch runs only if that's newer than the
+    last one. Returns a short summary for the sync log. Raises on network
+    errors (the collection keeps the prices it has then)."""
     today = date.today().isoformat()
     saved = _load()
     ids = {e["card"].get("scryfall_id") for e in entries} - {None, ""}
-    prices = dict(saved["prices"])  # yesterday's stay until today's arrive
-    # printings already fetched today by a daily fetch that was cut short
-    done_today = set(saved.get("partial", {}).get("ids", [])) if saved.get("partial", {}).get("day") == today else set()
-    daily = not only_new and saved["fetched"] != today
+    prices = dict(saved["prices"])  # the last prices stay until new ones arrive
+    marker = saved.get("scryfall_updated")
+    # printings already fetched by a full fetch of these same Scryfall prices that was cut short
+    partial = saved.get("partial", {})
+    resumable = partial.get("day") == today and partial.get("scryfall_updated") == scryfall_updated
+    done_today = set(partial.get("ids", [])) if resumable else set()
+    daily = not only_new and needs_daily_refresh(scryfall_updated)
     if daily:
         todo = sorted(ids - done_today)
     else:
         todo = sorted(ids - prices.keys())
         if not todo:
-            return "no new printings" if only_new and saved["fetched"] != today else "already fetched today"
+            if only_new:
+                return "no new printings"
+            if scryfall_updated:
+                return f"no new prices — Scryfall last updated them {describe_update(scryfall_updated)}"
+            return "already fetched today"
 
     got = set()
 
@@ -89,19 +115,22 @@ def refresh(entries: list, only_new: bool = False) -> str:
     except Exception:
         if daily:  # still due: the next try today fetches only what's missing
             cache_io.write_json(paths.COLLECTION_PRICES_PATH, {
-                "fetched": saved["fetched"], "prices": prices,
-                "partial": {"day": today, "ids": sorted(done_today)}})
+                "fetched": saved["fetched"], "scryfall_updated": marker, "prices": prices,
+                "partial": {"day": today, "scryfall_updated": scryfall_updated, "ids": sorted(done_today)}})
         elif prices != saved["prices"]:
             cache_io.write_json(paths.COLLECTION_PRICES_PATH, {**saved, "prices": prices})
         raise
 
     if daily:  # complete: drop printings no longer in the collection
         prices = {i: p for i, p in prices.items() if i in ids}
+        marker = scryfall_updated or marker
     fetched = today if (daily or saved["fetched"] == today or not saved["fetched"]) else saved["fetched"]
-    cache_io.write_json(paths.COLLECTION_PRICES_PATH, {"fetched": fetched, "prices": prices})
+    cache_io.write_json(paths.COLLECTION_PRICES_PATH,
+                        {"fetched": fetched, "scryfall_updated": marker, "prices": prices})
     requests_sent = -(-len(todo) // scryfall.COLLECTION_BATCH)  # ceil
     resumed = ", continuing today's earlier try" if daily and done_today - got else ""
-    return f"{len(got)}/{len(todo)} printings from Scryfall ({requests_sent} requests{resumed})"
+    of = f", Scryfall's prices of {describe_update(scryfall_updated)}" if daily and scryfall_updated else ""
+    return f"{len(got)}/{len(todo)} printings from Scryfall ({requests_sent} requests{resumed}{of})"
 
 
 def apply(entries: list):

@@ -95,3 +95,75 @@ def test_new_cards_only_fetch_just_those_and_keep_the_daily_fetch_due(prices_fil
     asked.clear()
     assert scryfall_prices.refresh(entries("a", "b", "new"), only_new=True) == "no new printings"
     assert asked == []
+
+
+# --- fetching when Scryfall has new prices (scryfall.prices_updated_at)
+MON = "2026-12-01T10:06:31.469+00:00"
+TUE = "2026-12-02T10:05:02.112+00:00"
+
+
+def test_a_new_scryfall_update_is_fetched_even_the_same_day(prices_file, asked):
+    save("2000-01-01", ["a"])
+    assert scryfall_prices.needs_daily_refresh(MON)
+    scryfall_prices.refresh(entries("a"), scryfall_updated=MON)
+    assert asked == ["a"]
+    assert not scryfall_prices.needs_daily_refresh(MON)  # nothing new since
+    asked.clear()
+    assert scryfall_prices.refresh(entries("a"), scryfall_updated=MON).startswith("no new prices")
+    assert asked == []
+    # Scryfall publishes later the same day: fetched again, though it's still today
+    assert scryfall_prices.needs_daily_refresh(TUE)
+    summary = scryfall_prices.refresh(entries("a"), scryfall_updated=TUE)
+    assert asked == ["a"] and "Scryfall's prices of 2026-12-02 10:05 UTC" in summary
+    assert scryfall_prices.saved()["scryfall_updated"] == TUE
+
+
+def test_a_stalled_scryfall_is_not_fetched_again_on_a_new_day(prices_file, asked):
+    import cache_io
+    cache_io.write_json(paths.COLLECTION_PRICES_PATH,
+                        {"fetched": "2000-01-01", "scryfall_updated": MON, "prices": {"a": {"eur": 0.5}}})
+    assert not scryfall_prices.needs_daily_refresh(MON)  # an earlier day, but the same prices
+    assert scryfall_prices.needs_daily_refresh()         # unknown (check failed): by the calendar
+
+
+def test_new_cards_keep_the_scryfall_marker(prices_file, asked):
+    scryfall_prices.refresh(entries("a"), scryfall_updated=MON)
+    scryfall_prices.refresh(entries("a", "new"), only_new=True)
+    assert asked == ["a", "new"]
+    assert scryfall_prices.saved()["scryfall_updated"] == MON
+
+
+def test_a_cut_short_fetch_resumes_only_for_the_same_scryfall_prices(prices_file, monkeypatch):
+    save("2000-01-01", ["a", "b"])
+    asked = []
+
+    def first_batch_then_fail(identifiers, on_batch=None):
+        asked.append([i["id"] for i in identifiers])
+        on_batch([{"id": "a", "prices": {"eur": "2.00"}}])
+        raise RuntimeError("network down")
+    monkeypatch.setattr(scryfall_prices.scryfall, "cards_collection", first_batch_then_fail)
+    with pytest.raises(RuntimeError):
+        scryfall_prices.refresh(entries("a", "b"), scryfall_updated=MON)
+
+    def everything(identifiers, on_batch=None):
+        asked.append([i["id"] for i in identifiers])
+        on_batch([{"id": i["id"], "prices": {"eur": "3.00"}} for i in identifiers])
+    monkeypatch.setattr(scryfall_prices.scryfall, "cards_collection", everything)
+    scryfall_prices.refresh(entries("a", "b"), scryfall_updated=TUE)  # newer prices meanwhile
+    assert asked[-1] == ["a", "b"]  # "a" from the older prices is fetched again
+
+
+def test_daily_prices_only_logs_and_fetches_when_scryfall_has_new_prices(prices_file, asked, monkeypatch):
+    import sync
+
+    class FakeUser:
+        username = "tester"
+        collection = type("C", (), {"cards": entries("a")})()
+    logged = []
+    monkeypatch.setattr(sync.sync_log, "logged", lambda kind, source, user, job: logged.append(source) or job())
+    monkeypatch.setattr(sync, "_record_prices", lambda user: None)
+    monkeypatch.setattr(sync.scryfall, "prices_updated_at", lambda: MON)
+    assert sync.daily_prices(FakeUser()) is not None
+    assert logged == ["Daily prices"] and asked == ["a"]
+    assert sync.daily_prices(FakeUser()) is None  # nothing new: no log line, no fetch
+    assert logged == ["Daily prices"] and asked == ["a"]

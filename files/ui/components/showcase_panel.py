@@ -30,8 +30,8 @@ from ui.components.image_tile import make_placeholder
 from ui.components.showcase_picker import ShowcasePickerDialog
 from ui.image_loader import ImageLoader
 
-CARD_WIDTH = 200
-CARD_HEIGHT = 279
+CARD_WIDTH = 170
+CARD_HEIGHT = 237
 CARD_RADIUS = 12
 CARD_GAP = 8  # around each card, unless the showcase is set to "No gaps"
 # "No gaps": just the card's own printed corner — enough to hide the white

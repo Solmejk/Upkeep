@@ -6,7 +6,10 @@ sync log (sync_log.py). source: what triggered the sync, for the log
 ("Home", "Login", "Decks page", "Collection page", "Settings").
 """
 
+import sys
+
 import collection_import
+import scryfall
 import scryfall_prices
 import sync_log
 from models import price_history, value_history
@@ -31,7 +34,27 @@ def refresh_collection(user: User, source: str):
     _update_prices(user, source)
 
 
-def refresh_prices(user: User, source: str):
+def scryfall_prices_updated() -> str | None:
+    """When Scryfall last updated its prices, or None if it couldn't be
+    asked (then prices are fetched at most once per calendar day)."""
+    try:
+        return scryfall.prices_updated_at()
+    except Exception as e:
+        print(f"Couldn't ask Scryfall when its prices last changed: {e}", file=sys.stderr)
+        return None
+
+
+def daily_prices(user: User) -> str | None:
+    """The app's own price check (at startup and every half hour): fetches
+    the prices only if Scryfall has published new ones since the last
+    fetch. Returns None without logging anything when there's nothing new."""
+    updated = scryfall_prices_updated()
+    if not scryfall_prices.needs_daily_refresh(updated):
+        return None
+    return refresh_prices(user, "Daily prices", updated)
+
+
+def refresh_prices(user: User, source: str, scryfall_updated: str | None = None):
     """The collection's prices from Scryfall, without asking Moxfield for
     the collection again: the cards you have stay as last synced or
     imported. Run by the app once a day on its own ("Daily prices"), and
@@ -42,8 +65,10 @@ def refresh_prices(user: User, source: str):
         user.load_collection()
     if not user.collection.cards:
         raise ValueError("There's no collection yet — refresh it from Moxfield or import a Moxfield export first.")
+    if scryfall_updated is None:
+        scryfall_updated = scryfall_prices_updated()
     summary = sync_log.logged("Prices", source, user.username,
-                              lambda: scryfall_prices.refresh(user.collection.cards))
+                              lambda: scryfall_prices.refresh(user.collection.cards, scryfall_updated=scryfall_updated))
     _record_prices(user)
     return f"Prices: {summary}."
 

@@ -104,6 +104,13 @@ name.</p>
     ("is:unique", "you own exactly one copy, across all sets, foils and languages"),
 ])}
 
+{_section("Your tags", [
+    ("tag:ramp", "has a tag containing \"ramp\" (add tags with the tag button on a card's popout)"),
+    ('tag="to trade"', "has exactly this tag (any upper/lower case)"),
+    ("tag:ramp tag:cheap &nbsp; tag:ramp or tag:draw", "several tags: both / either"),
+    ("is:tagged &nbsp; -is:tagged", "has any tag / no tags yet"),
+])}
+
 {_section("is: / not:", [
     ("is:commander", "can be your commander"),
     ("is:spell &nbsp; is:permanent &nbsp; is:historic", "card categories"),
@@ -118,7 +125,7 @@ name.</p>
 {_section("Regular expressions", [
     ("o:/^flying$/", "a line of rules text that is exactly \"Flying\""),
     ("name:/^dark/", "name starts with \"dark\""),
-    (r"o:/deals? \d+ damage/", "regex works in name, o:, t:, ft: and a:"),
+    (r"o:/deals? \d+ damage/", "regex works in name, o:, t:, ft:, a: and tag:"),
 ])}
 
 {_section("Examples", [

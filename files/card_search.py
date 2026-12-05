@@ -20,7 +20,7 @@ from functools import cached_property
 
 from card_fields import front_type
 from languages import language_name
-from models import artist_proofs
+from models import artist_proofs, card_tags
 
 
 class SearchError(ValueError):
@@ -396,6 +396,14 @@ def _build_filter(key: str, op: str, value: _Value, context: dict):
     if key in ("a", "artist"):
         _only_ops(key, op)
         return lambda v: value.matches_text(v.card.get("artist", ""))
+    if key in ("tag", "tags"):
+        # your own tags (models.card_tags), read live so a tag just added
+        # counts: tag: contains (or regex), tag= exactly (any case)
+        _only_ops(key, op)
+        if op == "=" and value.kind != "regex":
+            wanted = value.text.lower()
+            return lambda v: any(t.lower() == wanted for t in card_tags.tags_for(v.name))
+        return lambda v: any(value.matches_text(t) for t in card_tags.tags_for(v.name))
 
     # --- mana cost
     if key in ("m", "mana"):
@@ -563,6 +571,7 @@ def _is_check(what: str, context: dict):
         "altered": lambda v: "altered" in v.custom_flags or bool(v.entry.get("isAlter")),
         "alter": lambda v: "altered" in v.custom_flags or bool(v.entry.get("isAlter")),
         "proxy": lambda v: bool(v.entry.get("isProxy")),
+        "tagged": lambda v: bool(card_tags.tags_for(v.name)),  # has any of your tags
         "reserved": lambda v: bool(v.card.get("reserved")),
         "reprint": lambda v: bool(v.card.get("reprint")),
         "digital": lambda v: bool(v.card.get("digital")),

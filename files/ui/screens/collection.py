@@ -240,6 +240,14 @@ class CollectionScreen(QWidget):
         self._grid.setCardData(card_sort.sort_entries(self._merged_cards, mode))
         self._grid.setFilter(self._search_predicate)
 
+    def refilter(self):
+        """Applies the current search again — e.g. after a card's tags
+        changed, so a tag: search shows / drops it."""
+        if self._search_predicate is not None:
+            scroll = self._grid.verticalScrollBar().value()
+            self._on_search_changed(self._search_predicate)  # also updates the result count
+            self._grid.verticalScrollBar().setValue(scroll)
+
     def _on_search_changed(self, predicate):
         """Slot for SearchBox.search_changed: filters the grid (None =
         show everything) and shows the result count. SearchBox only

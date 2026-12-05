@@ -223,7 +223,6 @@ class AvailabilityScreen(QWidget):
 
     card_clicked = Signal(dict)
     export_requested = Signal(list)
-    back_requested = Signal()  # Back on the blank check screen (to the Other Apps page)
 
     def __init__(self, app: MTGApp):
         """Builds the (initially empty) screen chrome — URL input, Check/
@@ -253,13 +252,12 @@ class AvailabilityScreen(QWidget):
         title_layout.setContentsMargins(40, 30, 40, 10)
         title_layout.setSpacing(2)
 
-        # Back (an app on the Other Apps page, like the others): while a
-        # deck's results are showing it clears back to the blank check
-        # screen (and the saved-decks list); from there, to Other Apps.
+        # Back: only while a deck's results are showing — clears back to
+        # the blank check screen (and the saved-decks list)
         self._viewing = False
-        back_btn = back_button(self._on_back_clicked)
-        title_layout.addWidget(back_btn, 0, Qt.AlignLeft)
-        title_layout.addSpacing(10)
+        self._back_btn = back_button(self._on_new_check_clicked)
+        self._back_btn.hide()
+        title_layout.addWidget(self._back_btn, 0, Qt.AlignLeft)
 
         # Title row: the title, and — while viewing a deck's results — the
         # Save bookmark and Export at the top right, like other screens'
@@ -430,12 +428,6 @@ class AvailabilityScreen(QWidget):
         self._apply_filter()
         self._refresh_saved_row()
 
-    def _on_back_clicked(self):
-        if self._viewing:
-            self._on_new_check_clicked()
-        else:
-            self.back_requested.emit()
-
     def _set_viewing_deck(self, is_viewing: bool):
         """Toggles the row between the two states: blank check screen
         (URL box + Check button, saved-deck rows below) and viewing a
@@ -443,6 +435,7 @@ class AvailabilityScreen(QWidget):
         box). The Save bookmark stays visible either way, swapping
         between its unchecked/checked icon — see _refresh_save_icon."""
         self._viewing = is_viewing
+        self._back_btn.setVisible(is_viewing)
         self._url_input.setVisible(not is_viewing)
         self._check_btn.setVisible(not is_viewing)
         self._sort_btn.setVisible(is_viewing)

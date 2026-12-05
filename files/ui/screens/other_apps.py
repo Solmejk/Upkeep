@@ -5,7 +5,7 @@ opening its own sub-page with a Back button to the hub.
 Apps:
   Purchases     — imported Cardmarket purchases (ui.screens.purchases)
   Token Printer — print sheets of a deck's tokens (ui.screens.token_printer)
-  Availability  — which of a deck's cards you own / have free (ui.screens.availability)
+(The Availability Checker has its own sidebar tab.)
 
 To add an app: build its widget (give it a back_requested signal that
 returns here), then call self._add_app(...) in __init__.
@@ -19,12 +19,10 @@ from PySide6.QtWidgets import (
 from ui.components.section_card import SectionCard
 from ui.screens.purchases import PurchasesScreen
 from ui.screens.token_printer import TokenPrinterScreen
-from ui.screens.availability import AvailabilityScreen
 
 
 class OtherAppsScreen(QWidget):
     card_clicked = Signal(dict)  # forwarded from apps that show clickable cards
-    export_requested = Signal(list)  # forwarded from the Availability Checker's Export
 
     def __init__(self, app):
         super().__init__()
@@ -55,17 +53,6 @@ class OtherAppsScreen(QWidget):
             "print and cut — choose how many of each.",
             "Open token printer",
             self.token_printer,
-        )
-
-        self.availability = AvailabilityScreen(app)
-        self.availability.card_clicked.connect(self.card_clicked.emit)
-        self.availability.export_requested.connect(self.export_requested.emit)
-        self._add_app(
-            "Availability Checker",
-            "Paste a Moxfield deck link to see which of its cards you own and have free, which "
-            "are already in another active deck, and which you're missing.",
-            "Open availability checker",
-            self.availability,
         )
 
         self._hub_layout.addStretch()

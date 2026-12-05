@@ -208,6 +208,18 @@ def cards_collection(identifiers: list[dict], on_batch=None) -> list[dict]:
 
 
 CARD_URL = "https://api.scryfall.com/cards/"
+BULK_PRICES_URL = "https://api.scryfall.com/bulk-data/default-cards"
+
+
+def prices_updated_at(timeout: int = 10) -> str:
+    """When Scryfall last refreshed its card data, prices included: its
+    daily "Default Cards" export's updated_at (ISO 8601, UTC). Prices
+    change once a day, at no fixed time, so this says whether fetching
+    them again would bring anything new. One small request. Raises on
+    errors."""
+    response = _get(BULK_PRICES_URL, None, timeout)
+    response.raise_for_status()
+    return response.json()["updated_at"]
 
 
 def all_paper_printings(scryfall_id: str) -> list[dict]:

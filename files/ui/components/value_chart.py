@@ -202,10 +202,12 @@ class ValueChart(QWidget):
             prev = self._points[i - 1]["value"]
             diff = p["value"] - prev
             sign = "+" if diff >= 0 else "−"
-            pct = f" ({sign}{abs(diff) / prev * 100:.1f}%)" if prev and self._money else ""
-            since = "the start" if self._by_index and i == 1 else (
-                "the last game" if self._by_index else self._points[i - 1]["date"])
-            lines.append(f"{sign}{self._fmt(abs(diff), 2)}{pct} since {since}")
+            # just the change from the point before — kept short so the box stays narrow
+            if self._money:
+                if prev:
+                    lines.append(f"{sign}{abs(diff) / prev * 100:.1f}%")
+            else:
+                lines.append(f"{sign}{self._fmt(abs(diff), 2)}")  # Elo: points, no %
 
         fm = QFontMetrics(painter.font())
         w = max(fm.horizontalAdvance(t) for t in lines) + 20

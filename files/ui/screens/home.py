@@ -1,19 +1,23 @@
 """HomeScreen: the app's landing page — a welcome message, your Game
-Tracker summary (Elo, best deck with its commander's art) and the
+Tracker summary (Elo, best deck with its commander's art), the commander
+of the day (a legendary creature you own, new each day) and the
 showcases. (Collection numbers live on the Collection screen; the full
 Moxfield refresh on Settings: Sync → Refresh all.)
 """
 
+import datetime
 import html
 from urllib.parse import quote
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QFrame
 
+import daily_commander
 import scryfall
 from app import MTGApp
-from card_fields import plural
+from card_fields import front_type, plural
 from models import game_tracker as gt
+from ui.components.card_grid_view import entry_payload
 from ui.components.clickable_label import ClickableLabel
 from ui.components.image_tile import ImageTile
 from ui.theme import elo_color
@@ -21,8 +25,9 @@ from ui.components.showcase_panel import ShowcasePanel
 from ui import theme
 
 MUTED = theme.MUTED
-ART_W, ART_H = 120, 168
+ART_W, ART_H = 180, 252  # 50% bigger than the old 120 × 168
 # a card image by (fuzzy) name — for decks typed in by name, without a commander on file
+CARD_MAX_W = 540  # each Home card (Game Tracker, commander of the day): art + a text column, no more
 NAMED_IMAGE_URL = "https://api.scryfall.com/cards/named?format=image&version=normal&fuzzy={}"
 
 
@@ -35,8 +40,8 @@ class _TrackerCard(QFrame):
         self.setObjectName("settingsSection")
         self._home = home
         self._layout = QHBoxLayout(self)
-        self._layout.setContentsMargins(18, 16, 18, 16)
-        self._layout.setSpacing(20)
+        self._layout.setContentsMargins(24, 22, 24, 22)
+        self._layout.setSpacing(28)
 
     def refresh(self):
         while self._layout.count():
@@ -76,7 +81,7 @@ class _TrackerCard(QFrame):
         elo = ClickableLabel()
         elo.clicked.connect(lambda: self._home.player_clicked.emit(me.id))
         elo.setTextFormat(Qt.RichText)
-        elo.setText(f"<span style='font-size:30px; font-weight:bold; color:{elo_color(stats.elo)}'>"
+        elo.setText(f"<span style='font-size:44px; font-weight:bold; color:{elo_color(stats.elo)}'>"
                     f"{stats.elo:.0f}</span> <span style='color:{MUTED}'>Elo</span>")
         elo.setToolTip("Click for your stats and Elo chart")
         text.addWidget(elo)
@@ -93,7 +98,7 @@ class _TrackerCard(QFrame):
             deck.setWordWrap(True)
             deck.setText(
                 f"<span style='color:{MUTED}'>Best deck</span><br>"
-                f"<b style='font-size:15px'>{html.escape(best.deck.name)}</b><br>"
+                f"<b style='font-size:22px'>{html.escape(best.deck.name)}</b><br>"
                 f"<span style='color:{elo_color(best.elo)}'><b>{best.elo:.0f}</b></span>"
                 f"<span style='color:{MUTED}'> Elo · {best.win_rate * 100:.0f}% win rate · "
                 f"{plural(best.games, 'game')}</span>")
@@ -115,6 +120,78 @@ class _TrackerCard(QFrame):
                 return commander["image_url"], scryfall.card_image_cache_name(commander)
         name = best.deck.commander or best.deck.name
         return NAMED_IMAGE_URL.format(quote(name)), f"named_{name.lower().replace(' ', '_')}"
+
+
+class _CommanderOfTheDay(QFrame):
+    """A legendary creature from your collection, a new one each day
+    (daily_commander.pick). Hidden when you own none. Re-read with
+    refresh() — so it changes when Home is shown on a new day."""
+
+    def __init__(self, home):
+        super().__init__()
+        self.setObjectName("settingsSection")
+        self._home = home
+        self._shown = None  # (day, card name) on screen — rebuilt only when it changes
+        self._layout = QHBoxLayout(self)
+        self._layout.setContentsMargins(24, 22, 24, 22)
+        self._layout.setSpacing(28)
+
+    def refresh(self):
+        entries = self._home.app.collection.cards
+        day = datetime.date.today()
+        entry = daily_commander.pick(entries, day)
+        key = (day, entry["card"]["name"] if entry else None)
+        if key == self._shown:
+            return
+        self._shown = key
+        _clear(self._layout)
+        self.setVisible(entry is not None)
+        if entry is None:
+            return
+
+        card = entry["card"]
+        art = ImageTile(scryfall.image_url(card.get("scryfall_id", "")), scryfall.card_image_cache_name(card),
+                        "", entry, width=ART_W, height=ART_H, radius=8)
+        for caption in art.findChildren(QLabel, "imageTileCaption"):
+            caption.hide()
+        art.setToolTip("Click for the card")
+        art.clicked.connect(lambda e: self._home.card_clicked.emit(entry_payload(e)))
+        art.request_image_load()
+        self._layout.addWidget(art)
+
+        text = QVBoxLayout()
+        text.setSpacing(4)
+        heading = QLabel("Commander of the day")
+        heading.setObjectName("settingsSectionTitle")
+        text.addWidget(heading)
+
+        name = ClickableLabel()
+        name.clicked.connect(lambda: self._home.card_clicked.emit(entry_payload(entry)))
+        name.setTextFormat(Qt.RichText)
+        name.setWordWrap(True)
+        name.setText(f"<b style='font-size:26px'>{html.escape(card['name'])}</b>")
+        name.setToolTip("Click for the card")
+        text.addWidget(name)
+
+        details = [front_type(card).strip()]
+        copies = daily_commander.copies_owned(entries, card["name"])
+        details.append(f"{plural(copies, 'copy', 'copies')} owned")
+        info = QLabel("<br>".join(html.escape(d) for d in details if d))
+        info.setTextFormat(Qt.RichText)
+        info.setWordWrap(True)
+        info.setObjectName("settingsDescription")
+        text.addWidget(info)
+        text.addStretch()
+        self._layout.addLayout(text, 1)
+
+
+def _clear(layout):
+    while layout.count():
+        item = layout.takeAt(0)
+        if item.widget():
+            item.widget().deleteLater()
+        elif item.layout():
+            _clear(item.layout())
 
 
 class HomeScreen(QWidget):
@@ -144,9 +221,17 @@ class HomeScreen(QWidget):
             hint.setObjectName("homeHint")
             layout.addWidget(hint)
 
+        # Game Tracker summary and the commander of the day, side by side
+        cards = QHBoxLayout()
+        cards.setSpacing(20)
         self._tracker_card = _TrackerCard(self)
-        self._tracker_card.setMaximumWidth(560)
-        layout.addWidget(self._tracker_card)
+        self._tracker_card.setMaximumWidth(CARD_MAX_W)
+        cards.addWidget(self._tracker_card, 1)
+        self._commander_card = _CommanderOfTheDay(self)
+        self._commander_card.setMaximumWidth(CARD_MAX_W)
+        cards.addWidget(self._commander_card, 1)
+        cards.addStretch()
+        layout.addLayout(cards)
 
         # Showcases: the user's own picks from the collection
         layout.addSpacing(12)
@@ -157,3 +242,4 @@ class HomeScreen(QWidget):
     def showEvent(self, event):
         super().showEvent(event)
         self._tracker_card.refresh()  # picks up games recorded since
+        self._commander_card.refresh()  # a new day: a new commander
