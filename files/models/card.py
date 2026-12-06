@@ -353,7 +353,24 @@ class Copies(_DictView):
         return (self.price() or 0) * self.quantity
 
 
-def copies_of(raws: list[dict]) -> list[Copies]:
+def copies_of(raws: list) -> list[Copies]:
     """Copies for each dictionary in a list (a collection's entries, a
-    deck's cards)."""
-    return [Copies(raw) for raw in raws]
+    deck's cards). Ones that already are Copies are kept as they are."""
+    return [raw if isinstance(raw, Copies) else Copies(raw) for raw in raws]
+
+
+def merge_languages(copies: list) -> list[Copies]:
+    """One Copies per printing + finish, copies in different languages
+    combined: quantity summed, and the per-language counts kept (see
+    Copies.languages) — 1 English + 1 French Surveyor's Scope -> one "2x"
+    tile. How the Collection screen (and the pickers and purchases built
+    on it) shows cards. New dictionaries: the copies given aren't changed."""
+    merged = {}
+    for c in copies_of(copies):
+        key = c.printing_key[:3]  # set, cn, finish — not language
+        if key not in merged:
+            merged[key] = {**c.raw, "quantity": 0, "languages": {}}
+        tile = merged[key]
+        tile["quantity"] += c.quantity
+        tile["languages"][c.language] = tile["languages"].get(c.language, 0) + c.quantity
+    return copies_of(list(merged.values()))

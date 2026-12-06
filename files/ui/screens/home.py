@@ -184,7 +184,7 @@ class _CommanderOfTheDay(QFrame):
 
 
 class HomeScreen(QWidget):
-    card_clicked = Signal(dict)  # a showcase card was clicked — card info popout payload
+    card_clicked = Signal(object)  # a showcase card was clicked — card info popout payload
     player_clicked = Signal(str)  # your Elo was clicked (your player id) — player popout
     deck_clicked = Signal(object)  # your best deck was clicked (its key) — deck popout
 

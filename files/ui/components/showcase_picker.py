@@ -11,7 +11,7 @@ import card_sort
 from models import showcases
 from ui.components.card_grid_view import CardGridView
 from ui.components.search_box import ERROR_COLOR, SearchBox
-from ui.screens.collection import merge_languages
+from models.card import merge_languages
 
 
 class ShowcasePickerDialog(QDialog):

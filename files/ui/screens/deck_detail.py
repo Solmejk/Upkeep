@@ -33,7 +33,7 @@ class DeckDetailScreen(QWidget):
     in DecksScreen (see MainWindow._open_deck_detail)."""
 
     back_requested = Signal()  # emitted when the Back button is clicked
-    card_clicked = Signal(dict)  # emitted with a card dict when a tile is clicked
+    card_clicked = Signal(object)  # emitted with a card dict when a tile is clicked
     tracker_deck_clicked = Signal(object)  # the Elo block was clicked — the deck's Game Tracker popout
 
     def __init__(self, app=None):
@@ -170,7 +170,7 @@ class DeckDetailScreen(QWidget):
                 f"{html.escape(deck.name)}&nbsp;&nbsp;"
                 f"<span style='color:{elo_color(tracker_stats.elo)}'>{tracker_stats.elo:.0f}</span>"
                 f"<span style='color:#888888; font-size:14px; font-weight:normal'> Elo</span>")
-        self._display_cards = self._cards_with_languages()
+        self._display_cards = deck_languages.cards_by_language(self.deck)
         self._refresh_language_warning()
         self._refresh_active_button()
         self.rebuild_sections()
@@ -182,20 +182,6 @@ class DeckDetailScreen(QWidget):
         if not self.app:
             return {}
         return {"is": {"unique": availability.unique_check(self.app.collection.cards)}}
-
-    def _cards_with_languages(self) -> list:
-        """The deck's cards as shown (tiles, card popup, search), each with
-        the language of the copies it uses: the confirmed answer (see
-        models.deck_languages). A card using copies in several languages gets
-        "languages" {code: copies} instead (the popup shows the breakdown)."""
-        cards = []
-        for card in self.deck.cards:
-            split = deck_languages.language_split(self.deck, card)
-            if len(split) == 1:
-                cards.append({**card, "language": next(iter(split))})
-            else:
-                cards.append({**card, "languages": split})
-        return cards
 
     def _language_conflicts(self) -> list:
         if not self.deck or not self.app:
@@ -235,7 +221,7 @@ class DeckDetailScreen(QWidget):
             return
         deck_languages.save_answers(self.deck.deck_id, dialog.answers())
         self._refresh_language_warning()
-        self._display_cards = self._cards_with_languages()
+        self._display_cards = deck_languages.cards_by_language(self.deck)
         self.rebuild_sections()  # tiles/popups/search use the new languages
 
 

@@ -9,6 +9,7 @@ entries, so the Collection screen can show a purchase as-is.
 
 import cache_io
 import paths
+from models.card import Copies, copies_of
 
 
 def list_all() -> list:
@@ -43,14 +44,15 @@ def load(purchase_id: str):
     return cache_io.read_json(paths.purchase_path(purchase_id))
 
 
-def received_entries(purchase: dict) -> list:
+def received_entries(purchase: dict) -> list[Copies]:
     """The purchase's entries minus cards removed as not received (an
     entry's "removed": copies taken off — see PurchasesScreen). Entries
     with nothing left are dropped; the rest are copies with the reduced
-    quantity, so the stored entries keep their original count."""
+    quantity, so the stored entries keep their original count. As Copies
+    (see models.card)."""
     received = []
     for e in purchase["entries"]:
         left = e["quantity"] - e.get("removed", 0)
         if left > 0:
             received.append(e if left == e["quantity"] else {**e, "quantity": left})
-    return received
+    return copies_of(received)

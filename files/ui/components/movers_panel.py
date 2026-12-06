@@ -44,7 +44,7 @@ def _muted(text: str, size: int = 12) -> QLabel:
 
 
 class MoversPanel(QWidget):
-    tile_clicked = Signal(dict)  # the mover's collection tile (merged entry)
+    tile_clicked = Signal(object)  # the mover's collection tile (merged entry)
 
     def __init__(self, tiles: list, parent=None):
         """tiles: the collection's merged entries (one per printing +

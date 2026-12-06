@@ -44,7 +44,7 @@ def purchase_summary(p: dict) -> str:
 
 
 class PurchasesScreen(QWidget):
-    card_clicked = Signal(dict)  # forwarded from the detail page's card grid
+    card_clicked = Signal(object)  # forwarded from the detail page's card grid
     back_requested = Signal()  # list page's Back button (to the Other Apps page)
 
     def __init__(self, app):
@@ -310,7 +310,7 @@ class PurchasesScreen(QWidget):
     # ------------------------------------------------- removing cards
     def _matching(self, tile: dict) -> list:
         """The purchase's stored entries a grid tile stands for (a tile is
-        one printing + finish, all languages — see merge_languages)."""
+        one printing + finish, all languages — see models.card.merge_languages)."""
         key = entry_printing_key(tile)[:3]
         return [e for e in self._purchase["entries"] if entry_printing_key(e)[:3] == key]
 

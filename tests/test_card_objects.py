@@ -135,3 +135,31 @@ def test_copies_of():
     entries = [make_entry("A"), make_entry("B")]
     assert [c.name for c in copies_of(entries)] == ["A", "B"]
     assert all(c.raw is e for c, e in zip(copies_of(entries), entries))
+
+
+# ------------------------------------------------- tiles and deck languages
+
+def test_merge_languages_combines_a_printing_s_languages():
+    from models.card import merge_languages
+    en = make_entry("Surveyor's Scope", quantity=1, language="en")
+    fr = make_entry("Surveyor's Scope", quantity=2, language="fr")
+    foil = make_entry("Surveyor's Scope", quantity=1, foil=True)
+    tiles = merge_languages([en, fr, foil])
+    assert [(t.quantity, t.finish, t.languages) for t in tiles] == [
+        (3, printing.NONFOIL, {"en": 1, "fr": 2}), (1, printing.FOIL, {"en": 1})]
+    assert all(isinstance(t, Copies) for t in tiles)
+    assert en["quantity"] == 1 and "languages" not in en  # the entries given aren't changed
+
+
+def test_deck_cards_by_language(monkeypatch):
+    from models import deck_languages
+    from models.deck import Deck
+    deck = Deck("d1", "Test")
+    deck._cards = copies_of([deck_card(quantity=2), deck_card(name="Island", set="dmu", cn="262")])
+    answers = {"cmm|410|nonfoil": {"en": 1, "ja": 1}}
+    monkeypatch.setattr(deck_languages, "_load", lambda: {"d1": answers})
+    shown = deck_languages.cards_by_language(deck)
+    assert all(isinstance(c, Copies) for c in shown)
+    assert shown[0].languages == {"en": 1, "ja": 1}
+    assert shown[1].language == "en" and shown[1].languages == {"en": 1}
+    assert "languages" not in deck.cards[0]  # the deck's own cards aren't changed

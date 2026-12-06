@@ -11,6 +11,7 @@ cache): {deck_id: {"set|cn|finish": {language: copies}}}.
 import cache_io
 import paths
 from languages import DEFAULT_LANGUAGE, deck_card_language, entry_language
+from models.card import Copies, copies_of
 from models.deck import SOURCE_MOXFIELD
 from printing import deck_card_printing_key, entry_printing_key
 
@@ -33,6 +34,22 @@ def language_split(deck, card: dict) -> dict:
         if answer and sum(answer.values()) == card["quantity"]:
             return dict(answer)
     return {deck_card_language(card): card["quantity"]}
+
+
+def cards_by_language(deck) -> list[Copies]:
+    """The deck's cards as shown (tiles, card popup, search), each with the
+    language of the copies it uses (language_split): a card using copies
+    in one language gets that "language"; one using several gets the
+    per-language counts instead (Copies.languages — the popup shows the
+    breakdown). New dictionaries: the deck's cards aren't changed."""
+    cards = []
+    for card in deck.cards:
+        split = language_split(deck, card)
+        if len(split) == 1:
+            cards.append({**card, "language": next(iter(split))})
+        else:
+            cards.append({**card, "languages": split})
+    return copies_of(cards)
 
 
 def conflicts(deck, collection_entries: list) -> list[dict]:

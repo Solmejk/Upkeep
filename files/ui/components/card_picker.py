@@ -10,7 +10,7 @@ import availability
 import card_sort
 from ui.components.card_grid_view import CardGridView
 from ui.components.search_box import SearchBox
-from ui.screens.collection import merge_languages
+from models.card import merge_languages
 
 
 class CardPickerDialog(QDialog):

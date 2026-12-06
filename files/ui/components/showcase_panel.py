@@ -68,7 +68,7 @@ class _CardDelegate(QStyledItemDelegate):
 
 
 class ShowcasePanel(QWidget):
-    card_clicked = Signal(dict)  # card info popout payload
+    card_clicked = Signal(object)  # card info popout payload
 
     def __init__(self, app):
         super().__init__()

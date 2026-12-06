@@ -7,6 +7,7 @@ import moxfield
 import paths
 import progress
 import scryfall_prices
+from models.card import Copies, copies_of
 
 
 class Collection:
@@ -19,9 +20,10 @@ class Collection:
         self._total_cards = 0
 
     @property
-    def cards(self):
-        """Raw Moxfield collection entries: each has at least "quantity"
-        and "card" (with name/set/cn/prices/etc.)."""
+    def cards(self) -> list[Copies]:
+        """Every collection entry, as Copies: one printing in one finish
+        and one language, with how many you own (Moxfield's entries,
+        wrapped — see models.card)."""
         return self._cards
 
     @property
@@ -49,8 +51,8 @@ class Collection:
             cache_io.write_json(path, data)
 
         self._total_cards = data["totalOverall"]
-        self._cards = data["data"]
-        scryfall_prices.apply(self._cards)  # Scryfall's (fresher) prices over Moxfield's
+        scryfall_prices.apply(data["data"])
+        self._cards = copies_of(data["data"])  # Scryfall's (fresher) prices over Moxfield's
 
     def _fetch_all_pages(self):
         """Fetches every page of the collection from Moxfield's search API

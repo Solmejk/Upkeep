@@ -242,9 +242,9 @@ class CardThumbnailDelegate(QStyledItemDelegate):
 class CardGridView(QListView):
     """Virtualized icon-grid view backed by a CollectionModel."""
     
-    card_clicked = Signal(dict)  # emitted with a flat card payload dict on click
-    entry_clicked = Signal(dict)  # emitted with the raw collection entry on click
-    entry_menu_requested = Signal(dict, QPoint)  # right-click: raw entry + global position
+    card_clicked = Signal(object)  # emitted with a flat card payload dict on click
+    entry_clicked = Signal(object)  # emitted with the raw collection entry on click
+    entry_menu_requested = Signal(object, QPoint)  # right-click: raw entry + global position
 
     def __init__(self, parent=None, cell_width: int = CELL_WIDTH, tint_fn=None):
         """cell_width: width of each card cell in pixels (height follows

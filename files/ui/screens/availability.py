@@ -222,7 +222,7 @@ class AvailabilityScreen(QWidget):
     """Paste a Moxfield deck URL and see which of its cards are free to
     use, already tied up in another active deck, or not owned at all."""
 
-    card_clicked = Signal(dict)
+    card_clicked = Signal(object)
     export_requested = Signal(list)
 
     def __init__(self, app: MTGApp):

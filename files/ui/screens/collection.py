@@ -12,8 +12,8 @@ import availability
 import card_sort
 from text_format import euro
 from ui.components.sort_button import build_sort_button
-from languages import entry_language
 from printing import deck_card_printing_key, entry_printing_key
+from models.card import merge_languages
 from app import MTGApp
 from models import price_history, value_history
 from ui.components.card_grid_view import CardGridView
@@ -27,29 +27,12 @@ MOVERS_SIDE_BY_SIDE_FROM = 1500  # screen width (px) from which the movers' two 
 from ui.components.card_grid_view import entry_payload
 from ui.components.search_box import SearchBox
 
-def merge_languages(entries: list) -> list:
-    """Collection entries -> one entry per printing + finish, copies in
-    different languages combined: quantity summed, and "languages"
-    {code: copies} added (e.g. 1 English + 1 French Surveyor's Scope ->
-    one "2x" tile). Entries are copied, not modified."""
-    merged = {}
-    for entry in entries:
-        key = entry_printing_key(entry)[:3]  # set, cn, finish — not language
-        language = entry_language(entry)
-        if key not in merged:
-            merged[key] = {**entry, "quantity": 0, "languages": {}}
-        target = merged[key]
-        target["quantity"] += entry["quantity"]
-        target["languages"][language] = target["languages"].get(language, 0) + entry["quantity"]
-    return list(merged.values())
-
-
 class CollectionScreen(QWidget):
     """Collection stats + virtualized searchable card grid."""
 
-    card_clicked = Signal(dict)  # emitted with a flat card payload dict on click
+    card_clicked = Signal(object)  # emitted with a flat card payload dict on click
     refresh_requested = Signal() # emitted when "Refresh collection" is clicked
-    entry_menu_requested = Signal(dict, QPoint)  # right-click on a tile (merged entry, position)
+    entry_menu_requested = Signal(object, QPoint)  # right-click on a tile (merged entry, position)
 
     def __init__(self, app: MTGApp, cards: list | None = None, title: str = "Collection",
                  refreshable: bool = True, extra_stats: str = ""):
