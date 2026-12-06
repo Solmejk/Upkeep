@@ -24,7 +24,7 @@ from ui.screens.settings import SettingsScreen
 from ui.screens.other_apps import OtherAppsScreen
 from ui.screens.availability import AvailabilityScreen
 from ui.screens.game_tracker import GameTrackerScreen
-from ui.components.card_modal import CardModal
+from ui.components.card_modal import USED_IN, CardModal
 from ui.components.export_modal import ExportModal
 from ui.components.player_modal import PlayerModal
 from ui.components.tracker_deck_modal import TrackerDeckModal
@@ -107,8 +107,9 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(root)
 
         # Card modal — shared by every screen that shows a clickable card
-        self.card_modal = CardModal(self)
-        self.deck_detail_screen.card_clicked.connect(self.card_modal.show_card)
+        self.card_modal = CardModal(self.app, self)
+        # every card on a deck page is in a deck: no "Used in" there
+        self.deck_detail_screen.card_clicked.connect(lambda copies: self.card_modal.show_card(copies, hide={USED_IN}))
         self.deck_detail_screen.tracker_deck_clicked.connect(self._show_tracker_deck)
         self.card_modal.token_printing_changed.connect(self._on_token_printing_changed)
         self.card_modal.tags_changed.connect(lambda: self.collection_screen.refilter())  # a tag: search
@@ -191,7 +192,7 @@ class MainWindow(QMainWindow):
             lambda: self._start_refresh(sync.refresh_collection, "Collection page", "collection_screen"))
         return screen
 
-    def _show_card(self, card: dict):
+    def _show_card(self, card):
         """Opens the card popout (a method, so screens built before the
         popout exists can connect to it)."""
         self.card_modal.show_card(card)

@@ -411,7 +411,7 @@ class AvailabilityScreen(QWidget):
         """Background-task body: fetches the deck fresh and checks it.
         Returns (deck_name, commander_names, results) for _on_check_finished."""
         deck, results = availability.check_deck(self.app, deck_id)
-        return deck.name, {c["name"] for c in deck.commanders}, results
+        return deck.name, {c.name for c in deck.commanders}, results
 
     def _on_check_finished(self, result):
         """Background-task callback for a successful check: caches the
@@ -618,4 +618,4 @@ class AvailabilityScreen(QWidget):
             return sorted(cards, key=lambda c: c["missing_cost"], reverse=True)
         if self._sort_mode == SORT_PRICE_ASC:
             return sorted(cards, key=lambda c: c["missing_cost"])
-        return sorted(cards, key=lambda c: c["name"].lower())
+        return sorted(cards, key=lambda c: c.name.lower())

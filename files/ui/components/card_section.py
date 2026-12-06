@@ -8,11 +8,11 @@ per-card tint color).
 
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QLabel
 
-import scryfall
 from ui.card_type import group_cards
 from ui.flow_layout import FlowLayout
 from ui.components.image_tile import ImageTile
 from ui.layout_utils import clear_layout
+from models.card import as_copies
 
 
 TILE_WIDTH = 140
@@ -23,8 +23,8 @@ def quantity_caption(card: dict) -> str:
     """Formats a tile caption as "<name>", or "<qty>x <name>" when more
     than one copy — the base caption both DeckDetailScreen and
     AvailabilityScreen use (the latter appends a price suffix on top)."""
-    quantity = card.get("quantity", 1)
-    return f"{quantity}x {card['name']}" if quantity > 1 else card["name"]
+    copies = as_copies(card)
+    return f"{copies.quantity}x {copies.name}" if copies.quantity > 1 else copies.name
 
 
 def build_card_section(name: str, count: int, cards: list[dict], caption_fn, on_click, color_fn=None) -> QWidget:
@@ -55,9 +55,10 @@ def build_card_section(name: str, count: int, cards: list[dict], caption_fn, on_
     flow = FlowLayout(grid_container, margin=0, spacing=16)
 
     for card in cards:
+        printing = as_copies(card).printing
         tile = ImageTile(
-            image_url=card.get("image_url", ""),
-            cache_name=scryfall.card_image_cache_name(card),
+            image_url=printing.image_url,
+            cache_name=printing.image_cache_name,
             caption=caption_fn(card),
             payload=card,
             width=TILE_WIDTH,
@@ -91,6 +92,6 @@ def rebuild_card_sections(
     for bucket_name, bucket_cards in groups.items():
         if sort_fn:
             bucket_cards = sort_fn(bucket_cards)
-        total = sum(c["quantity"] for c in bucket_cards)
+        total = sum(as_copies(c).quantity for c in bucket_cards)
         section = build_card_section(bucket_name, total, bucket_cards, caption_fn, on_click, color_fn)
         sections_layout.addWidget(section)

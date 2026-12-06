@@ -267,7 +267,7 @@ class GameDialog(QDialog):
         decks = [] if is_me else list(self.tracker.decks_owned_by(player.id))
         if is_me:
             for deck in sorted((d for d in self.app.decks if d.active), key=lambda d: d.name.lower()):
-                commander = deck.commanders[0]["name"] if deck.commanders else ""
+                commander = deck.commanders[0].name if deck.commanders else ""
                 decks.append(gt.DeckRef(deck.name, gt.DECK_MOXFIELD, deck.deck_id, commander))
         elif player.kind == gt.MOXFIELD:
             key = player.username.lower()

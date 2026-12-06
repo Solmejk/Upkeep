@@ -40,7 +40,7 @@ class CardPickerDialog(QDialog):
 
         self._grid = CardGridView()
         self._grid.setCardData(card_sort.sort_entries(merge_languages(app.collection.cards), card_sort.SORT_NAME))
-        self._grid.entry_clicked.connect(self._on_pick)
+        self._grid.card_clicked.connect(self._on_pick)
         layout.addWidget(self._grid, 1)
 
         bottom = QHBoxLayout()

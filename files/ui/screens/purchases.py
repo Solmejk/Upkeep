@@ -37,7 +37,7 @@ def purchase_summary(p: dict) -> str:
         parts.append(p["seller"])
     if p.get("date"):
         parts.append(p["date"])
-    parts.append(plural(sum(e["quantity"] for e in purchases.received_entries(p)), "card"))
+    parts.append(plural(sum(e.quantity for e in purchases.received_entries(p)), "card"))
     if p.get("total") is not None:
         parts.append(euro(p['total']))
     return "  ·  ".join(parts)
@@ -209,13 +209,13 @@ class PurchasesScreen(QWidget):
                         + (f" {p['received_at']}" if p.get("received_at") else "") + "</span>")
         if meta:
             lines.append(" · ".join(meta))
-        removed = [(e["card"]["name"], e["removed"]) for e in p["entries"] if e.get("removed")]
+        removed = [(as_copies(e).name, e["removed"]) for e in p["entries"] if e.get("removed")]
         if removed:
             count = sum(n for _, n in removed)
             refund = sum(e["purchasePrice"] * e["removed"] for e in p["entries"] if e.get("removed"))
             names = ", ".join(f"{n}x {name}" if n > 1 else name for name, n in removed)
             lines.append(f"Removed (not received): {plural(count, 'card')}, {euro(refund)} — {names}")
-        unresolved = [e["card"]["name"] for e in purchases.received_entries(p) if e.get("unresolved")]
+        unresolved = [e.name for e in purchases.received_entries(p) if e.get("unresolved")]
         if unresolved:
             lines.append("Not found on Scryfall (no image / price): " + ", ".join(unresolved))
         if p.get("csv_check"):
@@ -264,7 +264,7 @@ class PurchasesScreen(QWidget):
         problems = []
         if purchase.get("csv_check") and "MISMATCH" in purchase["csv_check"]:
             problems.append(purchase["csv_check"])
-        unresolved = [e["card"]["name"] for e in purchase["entries"] if e.get("unresolved")]
+        unresolved = [as_copies(e).name for e in purchase["entries"] if e.get("unresolved")]
         if unresolved:
             problems.append("Not found on Scryfall (kept without image / price):\n    "
                             + "\n    ".join(unresolved))
@@ -316,12 +316,12 @@ class PurchasesScreen(QWidget):
 
     def _on_card_menu(self, tile: dict, pos: QPoint):
         """Right-click on a card: remove one copy / all copies."""
-        name = tile["card"]["name"]
+        name = tile.name
         menu = QMenu(self)
         menu.addAction(f"Remove 1 {name} (not received)")  # any pick but "all" removes one
         remove_all = None
-        if tile["quantity"] > 1:
-            remove_all = menu.addAction(f"Remove all {tile['quantity']} copies")
+        if tile.quantity > 1:
+            remove_all = menu.addAction(f"Remove all {tile.quantity} copies")
         picked = menu.exec(pos)
         if picked is None:
             return

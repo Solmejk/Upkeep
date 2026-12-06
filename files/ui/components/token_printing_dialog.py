@@ -12,6 +12,7 @@ from text_format import plural
 from models import token_printings
 from ui.background import run_in_background
 from ui.components.card_grid_view import CardGridView
+from models.card import as_copies
 
 
 class TokenPrintingDialog(QDialog):
@@ -19,10 +20,11 @@ class TokenPrintingDialog(QDialog):
         """token: a deck token (models.deck.Deck.tokens), as shown — its
         "uid" keys the saved choice, its scryfall_id finds the printings."""
         super().__init__(parent)
-        self._token = token_printings.deck_printing(token)
+        self._token = as_copies(token_printings.deck_printing(token))
+        self._deck_scryfall_id = self._token.printing.scryfall_id  # the deck's own printing
         self._printings = []
         self._bg_tasks = []  # keeps the background task alive — see ui/background.py
-        self.setWindowTitle(f"Default printing — {self._token['name']}")
+        self.setWindowTitle(f"Default printing — {self._token.name}")
         self.resize(1000, 720)
 
         layout = QVBoxLayout(self)
@@ -34,7 +36,7 @@ class TokenPrintingDialog(QDialog):
         layout.addWidget(self._status)
 
         self._grid = CardGridView()
-        self._grid.entry_clicked.connect(self._on_picked)
+        self._grid.card_clicked.connect(self._on_picked)
         layout.addWidget(self._grid, 1)
 
         buttons = QHBoxLayout()
@@ -46,7 +48,7 @@ class TokenPrintingDialog(QDialog):
         layout.addLayout(buttons)
 
         run_in_background(
-            lambda: scryfall.all_paper_printings(token.get("scryfall_id") or self._token["scryfall_id"]),
+            lambda: scryfall.all_paper_printings(as_copies(token).printing.scryfall_id or self._deck_scryfall_id),
             self._bg_tasks, on_finished=self._on_loaded, on_failed=self._on_failed,
         )
 
@@ -57,7 +59,7 @@ class TokenPrintingDialog(QDialog):
         entries = []
         for p in printings:
             caption = f"{p['set'].upper()} #{p['collector_number']}"
-            if p["id"] == self._token.get("scryfall_id"):
+            if p["id"] == self._deck_scryfall_id:
                 caption += " (deck)"
             entries.append({
                 "quantity": 1,
@@ -71,7 +73,7 @@ class TokenPrintingDialog(QDialog):
             })
         self._grid.setCardData(entries)
         self._status.setText(
-            f"{plural(len(printings), 'printing')} of {self._token['name']} — click one to use it "
+            f"{plural(len(printings), 'printing')} of {self._token.name} — click one to use it "
             "for this token in every deck." if printings else "Scryfall has no paper printings of this token.")
 
     def _on_failed(self, message: str):
@@ -81,6 +83,6 @@ class TokenPrintingDialog(QDialog):
         """Saves the clicked printing — or, for the deck's own printing,
         removes the default (so each deck shows what it lists again)."""
         printing = entry["printing"]
-        is_deck_printing = printing["id"] == self._token.get("scryfall_id")
+        is_deck_printing = printing["id"] == self._deck_scryfall_id
         token_printings.set_default(self._token["uid"], None if is_deck_printing else printing)
         self.accept()

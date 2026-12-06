@@ -23,13 +23,12 @@ from ui.components.sticky_page import StickyHeaderPage
 
 MOVERS_SIDE_BY_SIDE_FROM = 1500  # screen width (px) from which the movers' two groups sit side by side
                                  # (below it they stack, so the value chart keeps ~430 px)
-from ui.components.card_grid_view import entry_payload
 from ui.components.search_box import SearchBox
 
 class CollectionScreen(QWidget):
     """Collection stats + virtualized searchable card grid."""
 
-    card_clicked = Signal(object)  # emitted with a flat card payload dict on click
+    card_clicked = Signal(object)  # a tile was clicked: its Copies (for the card popup)
     refresh_requested = Signal() # emitted when "Refresh collection" is clicked
     entry_menu_requested = Signal(object, QPoint)  # right-click on a tile (merged entry, position)
 
@@ -118,7 +117,7 @@ class CollectionScreen(QWidget):
             # Biggest riser / faller since the previous price day
             chart_layout.addSpacing(16)
             movers = MoversPanel(merge_languages(self._cards))
-            movers.tile_clicked.connect(lambda tile: self._on_card_clicked(entry_payload(tile)))
+            movers.tile_clicked.connect(self.card_clicked.emit)
             chart_layout.addWidget(movers)
             self._movers = movers  # stacked in narrow windows — see resizeEvent
             # leftover width goes to the right edge, not into gaps between the charts
@@ -154,7 +153,7 @@ class CollectionScreen(QWidget):
         self._merged_cards = merge_languages(self._cards)  # one tile per printing + finish
         self._search_predicate = None
         self._grid.setCardData(card_sort.sort_entries(self._merged_cards, self._sort_mode))
-        self._grid.card_clicked.connect(self._on_card_clicked)
+        self._grid.card_clicked.connect(self.card_clicked.emit)
         self._grid.entry_menu_requested.connect(self.entry_menu_requested.emit)
         self._page = StickyHeaderPage(top, self._grid)
         outer.addWidget(self._page, 1)
@@ -187,17 +186,6 @@ class CollectionScreen(QWidget):
         super().resizeEvent(event)
         if self._movers is not None:
             self._movers.set_stacked(event.size().width() < MOVERS_SIDE_BY_SIDE_FROM)
-
-    def _on_card_clicked(self, card: dict):
-        """Slot for the grid's card_clicked: adds the "used in decks"
-        breakdown before re-emitting for CardModal to display — for this
-        exact printing + finish, per language of the copies owned (the
-        Availability screen, checking a decklist, goes by name)."""
-        used_in = []
-        for language in card.get("languages") or {card.get("language", "en"): card["quantity"]}:
-            for use in availability.used_in_decks_by_printing(self.app.decks, {**card, "language": language}):
-                used_in.append({**use, "language": language})
-        self.card_clicked.emit({**card, "used_in_decks": used_in})
 
     def _search_context(self) -> dict:
         """card_search context: is:used — a tile (one printing + finish,
@@ -246,22 +234,21 @@ class CollectionScreen(QWidget):
         total value, rarity breakdown) and feeds the color-pie/legend
         from the full (unfiltered) collection."""
         cards = self._cards
-        total_cards = sum(c["quantity"] for c in cards)
-        different_cards = len({c["card"]["name"] for c in cards})  # by name
+        total_cards = sum(c.quantity for c in cards)
+        different_cards = len({c.name for c in cards})  # by name
         versions = len(self._merged_cards)  # printing + finish = tiles in the grid
 
         total_value = value_history.collection_value(cards)  # foil price for foils
 
         rarity_counts = {"common": 0, "uncommon": 0, "rare": 0, "mythic": 0}
         for entry in cards:
-            rarity = entry["card"].get("rarity", "")
-            if rarity in rarity_counts:
-                rarity_counts[rarity] += entry["quantity"]
+            if entry.printing.rarity in rarity_counts:
+                rarity_counts[entry.printing.rarity] += entry.quantity
 
         color_counts = {"W": 0, "U": 0, "B": 0, "R": 0, "G": 0, "C": 0}
         for entry in cards:
-            colors = entry["card"].get("colors", [])
-            qty = entry["quantity"]
+            colors = entry.printing.get("colors") or []  # top level only: a double-faced card has its colors on its faces
+            qty = entry.quantity
             if not colors:
                 color_counts["C"] += qty
             else:

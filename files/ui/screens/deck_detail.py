@@ -25,6 +25,7 @@ from ui.components.language_check_dialog import LanguageCheckDialog
 from ui.components.search_box import SearchBox
 from ui.components.toggle_switch import ToggleSwitch
 from ui.components.sticky_page import StickyHeaderPage
+from models.card import as_copies
 
 
 class DeckDetailScreen(QWidget):
@@ -159,7 +160,7 @@ class DeckDetailScreen(QWidget):
         self.title_label.setText(deck.name)
         self.value_label.setText(euro(deck.value))
         self._avg_mv_label.setText(average_text(deck.cards))
-        commander_names = {c["name"] for c in deck.commanders}
+        commander_names = {c.name for c in deck.commanders}
         self._stats_row.set_cards(deck.cards, deck_stats.commander_identity(deck.cards, commander_names))
         tracker_stats = self._elo_block.show_deck(self.app, deck)
         # the title: "Deck name  1522 Elo" (just the name without recorded games)
@@ -257,8 +258,8 @@ class DeckDetailScreen(QWidget):
         cards = self._display_cards
         if self._search_predicate is not None:
             cards = [c for c in cards if self._search_predicate(c)]
-            self._search.set_result_text(search_results(len(cards), sum(c["quantity"] for c in cards)))
-        commander_names = {c["name"] for c in self.deck.commanders}
+            self._search.set_result_text(search_results(len(cards), sum(c.quantity for c in cards)))
+        commander_names = {c.name for c in self.deck.commanders}
         rebuild_card_sections(
             self._sections_layout,
             cards,
@@ -271,4 +272,4 @@ class DeckDetailScreen(QWidget):
         tokens = [token_printings.apply(t) for t in self.deck.tokens]  # your default printings
         if tokens and self._search_predicate is None:
             self._sections_layout.addWidget(build_card_section(
-                "Tokens", len(tokens), tokens, lambda t: t["name"], self.card_clicked.emit))
+                "Tokens", len(tokens), tokens, lambda t: as_copies(t).name, self.card_clicked.emit))

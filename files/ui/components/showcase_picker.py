@@ -44,7 +44,7 @@ class ShowcasePickerDialog(QDialog):
 
         self._grid = CardGridView()
         self._grid.setCardData(card_sort.sort_entries(merge_languages(app.collection.cards), card_sort.SORT_NAME))
-        self._grid.entry_clicked.connect(self._on_card_clicked)
+        self._grid.card_clicked.connect(self._on_card_clicked)
         layout.addWidget(self._grid, 1)
 
         bottom = QHBoxLayout()

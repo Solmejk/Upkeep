@@ -57,51 +57,47 @@ def owned_printings(collection, card_name: str) -> list[dict]:
     ]
 
 
-def used_in_decks(decks, card_name: str) -> list[dict]:
-    """Which active decks use this card, and how many copies each."""
-    target = card_name.lower()
+def decks_using(decks, copies) -> list[dict]:
+    """Which active decks use the card `copies` are copies of (by name —
+    any printing), and how many of those are these very copies: the same
+    printing + finish, in one of their languages (confirmed deck
+    languages, see models.deck_languages). For the card popup's "Used in".
+    Each: {"deck_name", "this": {language: copies}, "other": copies of
+    other versions}."""
+    copies = as_copies(copies)
+    name, version, languages = copies.name.lower(), copies.printing_key[:3], copies.languages
     used = []
     for deck in decks:
         if not deck.active:
             continue
-        quantity = sum(c.quantity for c in deck.cards if c.name.lower() == target)
-        if quantity > 0:
-            used.append({"deck_name": deck.name, "quantity": quantity})
-    return used
-
-
-def used_in_decks_by_printing(decks, card: dict) -> list[dict]:
-    """Like used_in_decks, but only counting decks that use this exact
-    printing + finish + language (set, collector number, foil/etched,
-    language) — for a specific owned copy, e.g. a card clicked in the
-    collection. card: Copies, or a dict any Copies can read (e.g. the flat
-    set/cn/isFoil/finish/language of a card popup)."""
-    key = as_copies(card).printing_key
-    used = []
-    for deck in decks:
-        if not deck.active:
-            continue
-        quantity = sum(
-            deck_languages.language_split(deck, c).get(key[3], 0)
-            for c in deck.cards if c.printing_key[:3] == key[:3]
-        )
-        if quantity > 0:
-            used.append({"deck_name": deck.name, "quantity": quantity})
+        this, other = {}, 0
+        for card in deck.cards:
+            if card.name.lower() != name:
+                continue
+            if card.printing_key[:3] != version:
+                other += card.quantity
+                continue
+            for language, n in deck_languages.language_split(deck, card).items():
+                if language in languages:
+                    this[language] = this.get(language, 0) + n
+                else:
+                    other += n
+        if this or other:
+            used.append({"deck_name": deck.name, "this": this, "other": other})
     return used
 
 
 def check_availability(app, checked_cards: list) -> list[Copies]:
     """checked_cards: a deck's cards (Deck.cards). Returns each card as
     Copies (the deck's card, its printing and all) augmented with
-    owned/used/available/missing/status/
-    missing_cost/cheapest_set/owned_printings/used_in_decks, where status
+    owned/used/available/missing/status/missing_cost/cheapest_set, where status
     is FREE (enough free copies), USED (owned but not enough free copies —
     some/all tied up in other active decks), or UNOWNED. missing_cost is
     the cheapest-printing price (via Scryfall) of buying the missing
     copies, and cheapest_set is which set that printing is from — the
     checked decklist's own printing may not be the cheapest one available.
-    owned_printings/used_in_decks are the per-printing/per-deck breakdowns
-    behind the owned/used totals, for display purposes."""
+    (Which printings you own and which decks use the card: the card popup
+    shows those — owned_printings, decks_using.)"""
     computed = []
     for card in checked_cards:
         name = card["name"]
@@ -150,8 +146,6 @@ def check_availability(app, checked_cards: list) -> list[Copies]:
             "missing": missing,
             "missing_cost": missing * price,
             "status": status,
-            "owned_printings": owned_printings(app.collection, card["name"]),
-            "used_in_decks": used_in_decks(app.decks, card["name"]),
             "cheapest_set": cheapest_set,
         })
     return copies_of(results)

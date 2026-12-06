@@ -50,10 +50,10 @@ class LanguageCheckDialog(QDialog):
             card, owned = conflict["card"], conflict["owned"]
             finish = card.finish
             finish_text = "" if finish == NONFOIL else finish
-            name = QLabel(f"{card['quantity']}x {card['name']}")
+            name = QLabel(f"{card.quantity}x {card.name}")
             name.setObjectName("settingsLabel")
             details = QLabel(
-                f"{card.get('set', '').upper()} #{card.get('cn', '')}{' · ' + finish_text if finish_text else ''}"
+                f"{card.set_code.upper()} #{card.cn}{' · ' + finish_text if finish_text else ''}"
                 f"  ·  you own {_owned_text(owned)}"
             )
             details.setObjectName("settingsDescription")
@@ -63,8 +63,8 @@ class LanguageCheckDialog(QDialog):
             label_box.addWidget(details)
             grid.addLayout(label_box, row, 0)
 
-            current = conflict["answer"] or {_default_language(owned): card["quantity"]}
-            if card["quantity"] == 1:
+            current = conflict["answer"] or {_default_language(owned): card.quantity}
+            if card.quantity == 1:
                 combo = QComboBox()
                 combo.setObjectName("sortCombo")
                 for language in owned:
@@ -77,7 +77,7 @@ class LanguageCheckDialog(QDialog):
                 spin_row = QHBoxLayout()
                 for language in owned:
                     spin = QSpinBox()
-                    spin.setRange(0, card["quantity"])
+                    spin.setRange(0, card.quantity)
                     spin.setValue(current.get(language, 0))
                     spin_row.addWidget(QLabel(language_name(language)))
                     spin_row.addWidget(spin)
@@ -113,7 +113,7 @@ class LanguageCheckDialog(QDialog):
     def _on_save(self):
         """Save button: accepts unless a count row doesn't add up."""
         for card, split in self.answers():
-            if sum(split.values()) != card["quantity"]:
+            if sum(split.values()) != card.quantity:
                 self._error.setText(
                     f"{card['name']}: the counts must add up to {card['quantity']} "
                     f"(they add up to {sum(split.values())})."

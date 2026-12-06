@@ -128,12 +128,12 @@ class ExportModal(TextExportModal):
                 continue
             if r["status"] == availability.FREE:
                 # Already owned — the deck's quantity and its own printing
-                quantity = r.get("quantity", 1)
-                set_code = r.get("set", "")
+                quantity = r.quantity
+                set_code = r.set_code
             else:
                 # Needs buying — how many, from the cheapest printing
                 quantity = r["missing"]
-                set_code = r.get("cheapest_set") or r.get("set", "")
+                set_code = r.get("cheapest_set") or r.set_code
             if quantity <= 0:
                 continue
             lines.append(f"{quantity} {r['name']} ({set_code.upper()})")

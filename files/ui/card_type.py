@@ -1,5 +1,6 @@
 """Card type bucketing for deck detail view."""
 
+from models.card import as_copies
 
 TYPE_ORDER = [
     "Commander",
@@ -34,10 +35,11 @@ def group_cards(cards: list[dict], commander_names: set[str]) -> dict[str, list[
     buckets = {name: [] for name in TYPE_ORDER}
     
     for card in cards:
-        if card["name"] in commander_names:
+        copies = as_copies(card)
+        if copies.name in commander_names:
             buckets["Commander"].append(card)
         else:
-            buckets[categorize(card.get("type_line", ""))].append(card)
+            buckets[categorize(copies.printing.type_line)].append(card)
     
     # Drop empty buckets, preserve order
     return {k: v for k, v in buckets.items() if v}

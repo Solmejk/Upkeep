@@ -12,7 +12,6 @@ import html
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QBoxLayout, QComboBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
-import scryfall
 from models import price_history
 from models.price_history import PERCENT_MIN_EUR, PERIODS
 from text_format import euro
@@ -159,13 +158,10 @@ class MoversPanel(QWidget):
             return column
 
         tile_entry, old, new = mover
-        card = tile_entry["card"]
-        tile = ImageTile(
-            scryfall.image_url(card.get("scryfall_id", "")),
-            scryfall.card_image_cache_name(card),
-            card["name"], tile_entry, width=IMG_W, height=IMG_H, radius=6,
-        )
-        tile.setToolTip(f"{card['name']}: {euro(old)} → {euro(new)}")
+        card = tile_entry.printing
+        tile = ImageTile(card.image_url, card.image_cache_name, card.name, tile_entry,
+                         width=IMG_W, height=IMG_H, radius=6)
+        tile.setToolTip(f"{card.name}: {euro(old)} → {euro(new)}")
         tile.clicked.connect(self.tile_clicked.emit)
         tile.request_image_load()
         layout.addWidget(tile, alignment=Qt.AlignHCenter)
