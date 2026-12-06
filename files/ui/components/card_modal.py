@@ -32,6 +32,7 @@ from paths import ASSETS_DIR
 from text_format import euro
 from ui.icon_utils import tinted_icon
 from ui import theme
+from models.deck import DeckToken
 
 
 CARD_IMG_WIDTH = 360
@@ -226,7 +227,7 @@ class CardModal(OverlayModal):
         else:
             self._language_label.setText(f"Language: {language_name(copies.language)}")
 
-        self._token_printing_btn.setVisible(bool(copies.get("uid")))  # deck tokens carry a uid
+        self._token_printing_btn.setVisible(isinstance(copies, DeckToken))
         self._show_tags()
 
         history = []
@@ -240,7 +241,7 @@ class CardModal(OverlayModal):
                           + [_owned_line(p) for p in owned] if owned else [])
 
         used = [] if USED_IN in self._hidden else availability.decks_using(self._app.decks, copies)
-        made_by = [] if MADE_BY in self._hidden else list(copies.get("made_by") or [])
+        made_by = copies.made_by if isinstance(copies, DeckToken) and MADE_BY not in self._hidden else []
         if used:
             self._set_section(self._used_in_label, ["Used in:"] + [_used_line(u) for u in used])
         else:  # a token isn't in any deck list — it's made by cards that are

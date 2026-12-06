@@ -13,9 +13,14 @@
 
 Both wrap the dictionaries the app already keeps (the cache, the data
 files, Moxfield's and Scryfall's JSON) — nothing is copied or converted,
-so the files on disk stay exactly as they are. Each also behaves like its
-dictionary (copies["quantity"], copies.get("isFoil"), {**copies}), so
-code can move over to them a piece at a time.
+so the files on disk stay exactly as they are. Read cards through their
+properties; the dictionary itself (`raw`) is for the code that stores or
+updates it (the models, the price updates, the purchase import).
+
+Copies made for one purpose carry that purpose's own fields as a
+subclass: a deck's token (models.deck.DeckToken), a purchase line
+(models.purchases.PurchaseLine), a checked deck card
+(availability.CheckedCard).
 
 The dictionary shapes they read:
 
@@ -44,7 +49,6 @@ names ("ja" -> "Japanese") are in languages.
 """
 
 import re
-from collections.abc import MutableMapping
 
 import scryfall
 from languages import DEFAULT_LANGUAGE, language_name
@@ -62,34 +66,24 @@ def normalize_finish(is_foil: bool, finish: str) -> str:
     return FOIL if is_foil or finish == FOIL else NONFOIL
 
 
-class _DictView(MutableMapping):
-    """Reads and writes go straight to the wrapped dictionary (`raw`)."""
-
-    __slots__ = ("raw", "__dict__")
+class _Wrapper:
+    """Holds the wrapped dictionary (`raw`). Two wrappers are equal when
+    they wrap the very same dictionary."""
 
     def __init__(self, raw: dict):
         self.raw = raw
 
-    def __getitem__(self, key):
-        return self.raw[key]
+    def __eq__(self, other):
+        return type(other) is type(self) and other.raw is self.raw
 
-    def __setitem__(self, key, value):
-        self.raw[key] = value
-
-    def __delitem__(self, key):
-        del self.raw[key]
-
-    def __iter__(self):
-        return iter(self.raw)
-
-    def __len__(self):
-        return len(self.raw)
+    def __hash__(self):
+        return id(self.raw)
 
     def __repr__(self):
         return f"{type(self).__name__}({self.raw.get('name') or self.raw.get('card', {}).get('name', '')!r})"
 
 
-class Printing(_DictView):
+class Printing(_Wrapper):
     """One printing of a card: a card as it was printed in one set, the
     same for every player who owns it.
 
@@ -218,12 +212,46 @@ class Printing(_DictView):
         return {c.upper() for colors in self.every_face("colors") for c in colors}
 
     @property
-    def color_identity(self) -> set[str]:
-        return {c.upper() for c in self.raw.get("color_identity") or []}
+    def color_identity(self) -> set[str] | None:
+        """None if the card data doesn't say (decks cached before the full
+        card was kept) — not the same as colorless ({})."""
+        if "color_identity" not in self.raw:
+            return None
+        return {c.upper() for c in self.raw["color_identity"] or []}
 
     @property
     def legalities(self) -> dict:
         return self.raw.get("legalities") or {}
+
+    # Scryfall's other fields (what search filters on: a:, border:, is:reserved, …)
+    @property
+    def artist(self) -> str:
+        return self.raw.get("artist", "")
+
+    @property
+    def border_color(self) -> str:
+        return str(self.raw.get("border_color", ""))
+
+    @property
+    def frame(self) -> str:
+        return str(self.raw.get("frame", ""))
+
+    @property
+    def frame_effects(self) -> list[str]:
+        return [str(e) for e in self.raw.get("frame_effects") or []]
+
+    @property
+    def is_reserved(self) -> bool:
+        """On the Reserved List."""
+        return bool(self.raw.get("reserved"))
+
+    @property
+    def is_reprint(self) -> bool:
+        return bool(self.raw.get("reprint"))
+
+    @property
+    def is_digital(self) -> bool:
+        return bool(self.raw.get("digital"))
 
     # -------------------------------------------------------------- prices
     @property
@@ -231,6 +259,17 @@ class Printing(_DictView):
         """{"eur", "eur_foil", "usd", "usd_foil", …}: numbers or None —
         Scryfall's daily prices once scryfall_prices.apply has run."""
         return self.raw.get("prices") or {}
+
+    @property
+    def prices_updated(self) -> str:
+        """When the prices were last updated ("2026-12-06T00:00:00Z"; ""
+        if unknown) — Moxfield's, or the day of Scryfall's fetch."""
+        return str(self.prices.get("lastUpdatedAtUtc") or "")
+
+    def update_prices(self, values: dict):
+        """Overwrites some of the printing's prices (scryfall_prices lays
+        Scryfall's daily prices over Moxfield's this way)."""
+        self.raw.setdefault("prices", {}).update(values)
 
     def price(self, currency: str = "eur", foil: bool = False):
         """The price in `currency` ("eur", "usd", "tix"): the foil price for
@@ -262,7 +301,7 @@ class Printing(_DictView):
         return scryfall.back_cache_name(self.raw)
 
 
-class Copies(_DictView):
+class Copies(_Wrapper):
     """Some physical copies of one printing, all alike: the same finish
     and (normally) the same language.
 
@@ -305,6 +344,11 @@ class Copies(_DictView):
     @property
     def quantity(self) -> int:
         return int(self.raw.get("quantity", 1))
+
+    def with_quantity(self, quantity: int) -> "Copies":
+        """These copies with another quantity (a new dictionary; this one's
+        unchanged) — same class, so a subclass keeps its own fields."""
+        return type(self)({**self.raw, "quantity": quantity})
 
     # -------------------------------------------------------------- finish
     @property

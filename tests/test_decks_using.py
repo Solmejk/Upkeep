@@ -23,7 +23,7 @@ def deck_card(name="Sol Ring", set_code="cmm", cn="410", quantity=1, foil=False)
 def test_this_version_and_other_versions(monkeypatch):
     monkeypatch.setattr(deck_languages, "_load", lambda: {"ja-deck": {"cmm|410|nonfoil": {"ja": 1}}})
     mine = Copies(make_entry("Sol Ring", set_code="cmm", cn="410", language="ja"))
-    mine["languages"] = {"en": 1, "ja": 1}  # a collection tile: one English, one Japanese
+    mine.raw["languages"] = {"en": 1, "ja": 1}  # a collection tile: one English, one Japanese
     decks = [
         deck("Same", [deck_card()]),                                       # this version, English
         deck("Japanese", [deck_card()], deck_id="ja-deck"),               # this version, confirmed Japanese

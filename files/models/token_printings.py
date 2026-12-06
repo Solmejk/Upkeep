@@ -9,6 +9,7 @@ never touches it), keyed by Moxfield's id for the token itself
 import cache_io
 import paths
 import scryfall
+from models.deck import DeckToken
 
 
 def _load() -> dict:
@@ -31,24 +32,25 @@ def set_default(uid: str, printing: dict | None):
     cache_io.write_json(paths.TOKEN_PRINTINGS_PATH, data, indent=1)
 
 
-def deck_printing(token: dict) -> dict:
+def deck_printing(token: DeckToken) -> DeckToken:
     """The token as the deck lists it (undoes apply())."""
-    return token.get("_deck_token", token)
+    deck_token = token.raw.get("_deck_token")
+    return DeckToken(deck_token) if deck_token else token
 
 
-def apply(token: dict) -> dict:
+def apply(token: DeckToken) -> DeckToken:
     """The token with its default printing, if one is set: a copy with
     set / cn / scryfall_id / image_url replaced (the deck's version kept
     under "_deck_token"), else the token unchanged."""
     token = deck_printing(token)
-    chosen = _load().get(token.get("uid"))
+    chosen = _load().get(token.token_id)
     if not chosen:
         return token
-    return {
-        **token,
+    return DeckToken({
+        **token.raw,
         "set": chosen["set"],
         "cn": chosen["cn"],
         "scryfall_id": chosen["scryfall_id"],
         "image_url": scryfall.image_url(chosen["scryfall_id"]),
-        "_deck_token": token,
-    }
+        "_deck_token": token.raw,
+    })

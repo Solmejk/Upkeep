@@ -12,15 +12,15 @@ from text_format import plural
 from models import token_printings
 from ui.background import run_in_background
 from ui.components.card_grid_view import CardGridView
-from models.card import as_copies
+from models.deck import DeckToken
 
 
 class TokenPrintingDialog(QDialog):
-    def __init__(self, parent, token: dict):
+    def __init__(self, parent, token: DeckToken):
         """token: a deck token (models.deck.Deck.tokens), as shown — its
         "uid" keys the saved choice, its scryfall_id finds the printings."""
         super().__init__(parent)
-        self._token = as_copies(token_printings.deck_printing(token))
+        self._token = token_printings.deck_printing(token)
         self._deck_scryfall_id = self._token.printing.scryfall_id  # the deck's own printing
         self._printings = []
         self._bg_tasks = []  # keeps the background task alive — see ui/background.py
@@ -48,7 +48,7 @@ class TokenPrintingDialog(QDialog):
         layout.addLayout(buttons)
 
         run_in_background(
-            lambda: scryfall.all_paper_printings(as_copies(token).printing.scryfall_id or self._deck_scryfall_id),
+            lambda: scryfall.all_paper_printings(token.printing.scryfall_id or self._deck_scryfall_id),
             self._bg_tasks, on_finished=self._on_loaded, on_failed=self._on_failed,
         )
 
@@ -84,5 +84,5 @@ class TokenPrintingDialog(QDialog):
         removes the default (so each deck shows what it lists again)."""
         printing = entry["printing"]
         is_deck_printing = printing["id"] == self._deck_scryfall_id
-        token_printings.set_default(self._token["uid"], None if is_deck_printing else printing)
+        token_printings.set_default(self._token.token_id, None if is_deck_printing else printing)
         self.accept()

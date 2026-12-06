@@ -124,18 +124,18 @@ class ExportModal(TextExportModal):
         active = {status for status, checkbox in self._checks.items() if checkbox.isChecked()}
         lines = []
         for r in self._results:
-            if r["status"] not in active:
+            if r.status not in active:
                 continue
-            if r["status"] == availability.FREE:
+            if r.status == availability.FREE:
                 # Already owned — the deck's quantity and its own printing
                 quantity = r.quantity
                 set_code = r.set_code
             else:
                 # Needs buying — how many, from the cheapest printing
-                quantity = r["missing"]
-                set_code = r.get("cheapest_set") or r.set_code
+                quantity = r.missing
+                set_code = r.cheapest_set or r.set_code
             if quantity <= 0:
                 continue
-            lines.append(f"{quantity} {r['name']} ({set_code.upper()})")
+            lines.append(f"{quantity} {r.name} ({set_code.upper()})")
         self.set_text("\n".join(lines), plural(len(lines), "line"))
 

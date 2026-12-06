@@ -23,6 +23,22 @@ SOURCE_MOXFIELD = "moxfield"
 # 3: every deck file carries its "source" (SOURCE_*).
 CACHE_VERSION = 5  # 4: tokens, 5: token ids (default printings)
 
+
+class DeckToken(Copies):
+    """A token (or emblem) a deck's cards make — see Deck._trim_tokens.
+    Flat: the dictionary is its own printing."""
+
+    @property
+    def token_id(self) -> str:
+        """Moxfield's id for the token itself — the same for every printing
+        of it (keys its default printing, models.token_printings)."""
+        return self.raw.get("uid", "")
+
+    @property
+    def made_by(self) -> list[str]:
+        """Names of the deck's cards that make it."""
+        return list(self.raw.get("made_by") or [])
+
 class Deck:
     def __init__(self, deck_id, name, source=SOURCE_MOXFIELD):
         """deck_id: the Moxfield public ID. name: display name — used as a
@@ -82,11 +98,11 @@ class Deck:
         return self._name
 
     @property
-    def tokens(self) -> list[Copies]:
+    def tokens(self) -> list[DeckToken]:
         """Tokens / emblems the deck's cards make (Moxfield decks only —
         see _trim_tokens): flat name/set/cn/image_url/type_line/price
         dicts plus "made_by" (names of the deck cards that create it), as
-        Copies (flat: each is its own printing)."""
+        DeckToken."""
         return self._tokens
 
     @property
@@ -128,7 +144,7 @@ class Deck:
         self._format = data.get("format", "")
         self._commanders = copies_of(data["commanders"])
         self._cards = copies_of(data["cards"])
-        self._tokens = copies_of(data.get("tokens", []))  # Moxfield decks (cache v4+) only
+        self._tokens = [DeckToken(t) for t in data.get("tokens", [])]  # Moxfield decks (cache v4+) only
         self._total_cards = data["total_cards"]
         self._value = data["value"]
         self._source = data.get("source", SOURCE_MOXFIELD)
@@ -147,10 +163,10 @@ class Deck:
     def commander_art(self) -> tuple[str, str] | None:
         """(image url, image cache name) of the first commander's card, or
         None if the deck has no commander (or isn't loaded yet)."""
-        commander = self._commanders[0] if self._commanders else None
-        if not commander or not commander.get("image_url"):
+        commander = self._commanders[0].printing if self._commanders else None
+        if commander is None or not commander.image_url:
             return None
-        return commander["image_url"], scryfall.card_image_cache_name(commander)
+        return commander.image_url, commander.image_cache_name
 
     @staticmethod
     def _trim_raw_deck(raw: dict) -> dict:

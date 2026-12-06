@@ -71,7 +71,7 @@ def test_foil():
 
 
 def test_context_checks_come_from_the_screen():
-    context = {"is": {"used": lambda e: e["card"]["name"] == "Sol Ring"}}
+    context = {"is": {"used": lambda e: e.name == "Sol Ring"}}
     assert names("is:used", context) == {"Sol Ring"}
 
 

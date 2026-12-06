@@ -564,7 +564,7 @@ class AvailabilityScreen(QWidget):
             self._sections_layout, [], set(),
             caption_fn=self._caption_with_cost,
             on_click=self.card_clicked.emit,
-            color_fn=lambda card: STATUS_COLORS[card["status"]],
+            color_fn=lambda card: STATUS_COLORS[card.status],
             sort_fn=self._sorted_cards,
         )
         self._refresh_saved_row()
@@ -573,7 +573,7 @@ class AvailabilityScreen(QWidget):
         """Narrows self._last_results to the currently-active legend
         statuses and re-renders. Called after a check completes or
         whenever a legend chip / sort mode changes."""
-        filtered = [r for r in self._last_results if r["status"] in self._active_statuses]
+        filtered = [r for r in self._last_results if r.status in self._active_statuses]
         self._render_results(self._last_deck_name, self._last_commander_names, filtered)
 
     def _render_results(self, deck_name: str, commander_names: set, results: list[dict]):
@@ -597,7 +597,7 @@ class AvailabilityScreen(QWidget):
             commander_names,
             caption_fn=self._caption_with_cost,
             on_click=self.card_clicked.emit,
-            color_fn=lambda card: STATUS_COLORS[card["status"]],
+            color_fn=lambda card: STATUS_COLORS[card.status],
             sort_fn=self._sorted_cards,
         )
 
@@ -607,15 +607,15 @@ class AvailabilityScreen(QWidget):
         this card has a nonzero missing_cost (i.e. some/all copies still
         need buying)."""
         caption = quantity_caption(card)
-        if card["missing_cost"] > 0:
-            caption += f" ({euro(card['missing_cost'])})"
+        if card.missing_cost > 0:
+            caption += f" ({euro(card.missing_cost)})"
         return caption
 
     def _sorted_cards(self, cards: list[dict]) -> list[dict]:
         """Orders one section's cards per the current Sort menu choice:
         by missing_cost (high-low or low-high) or alphabetically by name."""
         if self._sort_mode == SORT_PRICE_DESC:
-            return sorted(cards, key=lambda c: c["missing_cost"], reverse=True)
+            return sorted(cards, key=lambda c: c.missing_cost, reverse=True)
         if self._sort_mode == SORT_PRICE_ASC:
-            return sorted(cards, key=lambda c: c["missing_cost"])
+            return sorted(cards, key=lambda c: c.missing_cost)
         return sorted(cards, key=lambda c: c.name.lower())

@@ -9,7 +9,6 @@ from PySide6.QtCore import Qt, QPointF, QRectF
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen, QPixmap, QTransform
 from PySide6.QtWidgets import QWidget
 
-import scryfall
 import token_print as tp
 from ui.image_loader import ImageLoader
 from ui import theme
@@ -45,7 +44,7 @@ class TokenSheetPreview(QWidget):
     def set_items(self, tokens_with_counts: list):
         """[(token, copies)] — repaints the pages for these counts."""
         self._slots = [token for token, n in tokens_with_counts for _ in range(max(n, 0))]
-        for token in {scryfall.card_image_cache_name(t): t for t in self._slots}.values():
+        for token in {as_copies(t).printing.image_cache_name: t for t in self._slots}.values():
             self._request_image(token)
         self._resize_for_pages()
         self.update()

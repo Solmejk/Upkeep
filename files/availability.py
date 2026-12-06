@@ -18,6 +18,30 @@ UNOWNED = "unowned"
 BASIC_LAND_NAMES = {"plains", "island", "swamp", "mountain", "forest", "wastes"}
 
 
+class CheckedCard(Copies):
+    """A checked deck's card (Copies: its printing, quantity, finish, …)
+    and how it stands against your collection — see check_availability."""
+
+    def __init__(self, card: Copies, owned: int, used: int, status: str, missing_cost: float,
+                 cheapest_set: str):
+        super().__init__(card.raw)
+        self.owned = owned  # copies of the card you own (by name, every printing)
+        self.used = used  # of those, how many your other active decks use
+        self.status = status  # FREE / USED / UNOWNED
+        self.missing_cost = missing_cost  # buying the missing copies, at the cheapest printing
+        self.cheapest_set = cheapest_set  # …which is from this set (or the deck's own printing's)
+
+    @property
+    def available(self) -> int:
+        """Copies owned and not used by another deck."""
+        return max(0, self.owned - self.used)
+
+    @property
+    def missing(self) -> int:
+        """Copies the deck needs beyond the available ones."""
+        return max(0, self.quantity - self.available)
+
+
 def count_in_collection(collection, card_name: str) -> int:
     """Total copies of `card_name` owned, summed across every printing in
     `collection` (a models.collection.Collection)."""
@@ -87,68 +111,37 @@ def decks_using(decks, copies) -> list[dict]:
     return used
 
 
-def check_availability(app, checked_cards: list) -> list[Copies]:
-    """checked_cards: a deck's cards (Deck.cards). Returns each card as
-    Copies (the deck's card, its printing and all) augmented with
-    owned/used/available/missing/status/missing_cost/cheapest_set, where status
-    is FREE (enough free copies), USED (owned but not enough free copies —
+def check_availability(app, checked_cards: list) -> list[CheckedCard]:
+    """checked_cards: a deck's cards (Deck.cards). Returns each as a
+    CheckedCard: owned / used / available / missing / status /
+    missing_cost / cheapest_set, where status is FREE (enough free copies), USED (owned but not enough free copies —
     some/all tied up in other active decks), or UNOWNED. missing_cost is
     the cheapest-printing price (via Scryfall) of buying the missing
     copies, and cheapest_set is which set that printing is from — the
     checked decklist's own printing may not be the cheapest one available.
     (Which printings you own and which decks use the card: the card popup
     shows those — owned_printings, decks_using.)"""
-    computed = []
-    for card in checked_cards:
-        name = card["name"]
-        needed = card.get("quantity", 1)
-        owned = count_in_collection(app.collection, name)
-        used = count_in_other_decks(app.decks, name)
-        available = max(0, owned - used)
-        missing = max(0, needed - available)
-
-        if owned == 0:
-            status = UNOWNED
-        elif available >= needed:
-            status = FREE
-        else:
-            status = USED
-
-        computed.append((card, owned, used, available, missing, status))
+    checked = []
+    for card in copies_of(checked_cards):
+        owned = count_in_collection(app.collection, card.name)
+        used = count_in_other_decks(app.decks, card.name)
+        c = CheckedCard(card, owned, used, UNOWNED, 0, card.set_code)
+        if owned:
+            c.status = FREE if c.available >= card.quantity else USED
+        checked.append(c)
 
     # Batched into a handful of Scryfall requests (many names per query)
     # rather than one request per card — a deck with 70+ missing cards
     # firing 70+ individual requests tripped Scryfall's rate limit.
-    names_needing_price = [
-        c[0]["name"] for c in computed
-        if c[4] > 0 and c[0]["name"].lower() not in BASIC_LAND_NAMES
-    ]
-    price_info = scryfall.cheapest_prices_eur(names_needing_price) if names_needing_price else {}
-
-    results = []
-    for card, owned, used, available, missing, status in computed:
-        cheapest_set = card.get("set", "")  # fall back to the decklist's own printing
-        if missing > 0 and card["name"].lower() not in BASIC_LAND_NAMES:
-            info = price_info.get(card["name"])
-            if info is not None:
-                price = info["price"]
-                cheapest_set = info["set"]
-            else:  # lookup failed — fall back to the decklist's own price
-                price = card.get("price") or 0
-        else:
-            price = 0
-
-        results.append({
-            **card,
-            "owned": owned,
-            "used": used,
-            "available": available,
-            "missing": missing,
-            "missing_cost": missing * price,
-            "status": status,
-            "cheapest_set": cheapest_set,
-        })
-    return copies_of(results)
+    to_buy = [c for c in checked if c.missing > 0 and c.name.lower() not in BASIC_LAND_NAMES]
+    price_info = scryfall.cheapest_prices_eur([c.name for c in to_buy]) if to_buy else {}
+    for c in to_buy:
+        info = price_info.get(c.name)
+        if info is not None:
+            c.missing_cost, c.cheapest_set = c.missing * info["price"], info["set"]
+        else:  # lookup failed — the decklist's own printing and price
+            c.missing_cost = c.missing * (c.price() or 0)
+    return checked
 
 
 def check_deck(app, deck_id: str, refetch: bool = True):
@@ -164,12 +157,12 @@ def check_deck(app, deck_id: str, refetch: bool = True):
     return deck, check_availability(app, deck.cards)
 
 
-def summarize(results: list[dict]) -> dict:
+def summarize(results: list[CheckedCard]) -> dict:
     """A check's results rolled up: how many cards are FREE / USED /
     UNOWNED, and what the missing copies cost ("missing_cost")."""
     return {
-        "free": sum(1 for r in results if r["status"] == FREE),
-        "used": sum(1 for r in results if r["status"] == USED),
-        "unowned": sum(1 for r in results if r["status"] == UNOWNED),
-        "missing_cost": sum(r["missing_cost"] for r in results),
+        "free": sum(1 for r in results if r.status == FREE),
+        "used": sum(1 for r in results if r.status == USED),
+        "unowned": sum(1 for r in results if r.status == UNOWNED),
+        "missing_cost": sum(r.missing_cost for r in results),
     }

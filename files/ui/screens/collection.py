@@ -247,7 +247,7 @@ class CollectionScreen(QWidget):
 
         color_counts = {"W": 0, "U": 0, "B": 0, "R": 0, "G": 0, "C": 0}
         for entry in cards:
-            colors = entry.printing.get("colors") or []  # top level only: a double-faced card has its colors on its faces
+            colors = entry.printing.colors  # a double-faced card's from all its faces
             qty = entry.quantity
             if not colors:
                 color_counts["C"] += qty

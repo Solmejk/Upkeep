@@ -125,7 +125,7 @@ def commander_identity(cards: list, commander_names: set) -> list[str]:
     identity = set()
     for name in commander_names:
         commander = next((c for c in copies_of(cards) if c.name == name), None)
-        if commander is None or "color_identity" not in commander.printing:
+        if commander is None or commander.printing.color_identity is None:
             return list(COLORS)
         identity |= commander.printing.color_identity
     return [c for c in COLORS if c in identity]

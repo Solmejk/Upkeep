@@ -28,8 +28,7 @@ def collection_value(entries: list) -> float:
 def price_date(entries: list) -> str | None:
     """The day Moxfield last updated these cards' prices ("YYYY-MM-DD",
     the newest prices.lastUpdatedAtUtc), or None if none is recorded."""
-    days = [str((e["card"].get("prices") or {}).get("lastUpdatedAtUtc") or "")[:10]
-            for e in entries]
+    days = [c.printing.prices_updated[:10] for c in copies_of(entries)]
     days = [d for d in days if d]
     return max(days) if days else None
 
@@ -51,7 +50,7 @@ def record(username: str, entries: list):
     point = {
         "date": day,
         "value": round(collection_value(entries), 2),
-        "cards": sum(e["quantity"] for e in entries),
+        "cards": sum(c.quantity for c in copies_of(entries)),
     }
     history = [p for p in load(username) if p["date"] != day]
     history.append(point)

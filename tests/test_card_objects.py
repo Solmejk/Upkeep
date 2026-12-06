@@ -124,17 +124,27 @@ def test_collection_tile_language_breakdown():
     assert Copies(tile).languages == {"en": 2, "ja": 1}
 
 
-# ------------------------------------------------------- behaves like a dict
+# ---------------------------------------------- wraps, doesn't copy
 
-def test_reads_and_writes_go_to_the_dictionary():
+def test_wraps_the_dictionary_itself():
     raw = make_entry("Sol Ring", quantity=1)
     c = Copies(raw)
-    assert c["quantity"] == 1 and c.get("isFoil") is False and "card" in c
-    c["quantity"] = 4
-    assert raw["quantity"] == 4 and c.quantity == 4
-    assert {**c} == raw
-    c.printing["name"] = "Renamed"
-    assert raw["card"]["name"] == "Renamed"
+    assert c.raw is raw and c.printing.raw is raw["card"]
+    raw["quantity"] = 4  # e.g. a refresh updating the data
+    assert c.quantity == 4
+    assert c == Copies(raw) and c != Copies(dict(raw))  # equal: the same dictionary
+    assert c.with_quantity(2).quantity == 2 and c.quantity == 4
+
+
+def test_update_prices():
+    c = Copies(make_entry("Sol Ring", eur=1.0))
+    c.printing.update_prices({"eur": 2.5, "lastUpdatedAtUtc": "2026-12-06T00:00:00Z"})
+    assert c.price() == 2.5 and c.printing.prices_updated.startswith("2026-12-06")
+
+
+def test_unknown_color_identity_is_not_colorless():
+    assert Printing({"color_identity": []}).color_identity == set()
+    assert Printing({}).color_identity is None
 
 
 def test_copies_of():
@@ -168,4 +178,4 @@ def test_deck_cards_by_language(monkeypatch):
     assert all(isinstance(c, Copies) for c in shown)
     assert shown[0].languages == {"en": 1, "ja": 1}
     assert shown[1].language == "en" and shown[1].languages == {"en": 1}
-    assert "languages" not in deck.cards[0]  # the deck's own cards aren't changed
+    assert "languages" not in deck.cards[0].raw  # the deck's own cards aren't changed

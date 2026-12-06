@@ -127,7 +127,7 @@ class _CardView:
 
     @cached_property
     def identity(self) -> set:
-        return {c.lower() for c in self.card.color_identity}
+        return {c.lower() for c in self.card.color_identity or ()}
 
     def numbers(self, field) -> list[float]:
         """Numeric values of `field` across card + faces ("*" etc. skipped)."""
@@ -356,7 +356,7 @@ def _build_filter(key: str, op: str, value: _Value, context: dict):
         return lambda v: value.matches_text(v.flavor)
     if key in ("a", "artist"):
         _only_ops(key, op)
-        return lambda v: value.matches_text(v.card.get("artist", ""))
+        return lambda v: value.matches_text(v.card.artist)
     if key in ("tag", "tags"):
         # your own tags (models.card_tags), read live so a tag just added
         # counts: tag: contains (or regex), tag= exactly (any case)
@@ -424,12 +424,12 @@ def _build_filter(key: str, op: str, value: _Value, context: dict):
         return lambda v: value.text.lower() in v.language
     if key == "border":
         _only_ops(key, op, (":", "="))
-        return lambda v: str(v.card.get("border_color", "")).lower() == value.text.lower()
+        return lambda v: v.card.border_color.lower() == value.text.lower()
     if key == "frame":
         _only_ops(key, op, (":", "="))
         target = value.text.lower()
-        return lambda v: (str(v.card.get("frame", "")).lower() == target
-                          or target in [str(e).lower() for e in v.card.get("frame_effects") or []])
+        return lambda v: (v.card.frame.lower() == target
+                          or target in [e.lower() for e in v.card.frame_effects])
 
     # --- legality
     if key in ("f", "format", "legal", "banned", "restricted"):
@@ -533,9 +533,9 @@ def _is_check(what: str, context: dict):
         "alter": lambda v: "altered" in v.custom_flags or v.copies.is_altered,
         "proxy": lambda v: v.copies.is_proxy,
         "tagged": lambda v: bool(card_tags.tags_for(v.name)),  # has any of your tags
-        "reserved": lambda v: bool(v.card.get("reserved")),
-        "reprint": lambda v: bool(v.card.get("reprint")),
-        "digital": lambda v: bool(v.card.get("digital")),
+        "reserved": lambda v: v.card.is_reserved,
+        "reprint": lambda v: v.card.is_reprint,
+        "digital": lambda v: v.card.is_digital,
         "commander": lambda v: ("legendary" in v.front_type and "creature" in v.front_type)
                                or "can be your commander" in v.oracle.lower(),
         "spell": lambda v: "land" not in v.front_type,

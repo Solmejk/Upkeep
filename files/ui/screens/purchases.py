@@ -19,7 +19,7 @@ from pathlib import Path
 import cardmarket
 from text_format import euro, plural
 from models import purchases
-from models.card import as_copies
+from models.card import Copies
 from ui.components.section_card import back_button
 from ui.background import run_in_background
 from ui.icon_utils import check_icon
@@ -209,13 +209,13 @@ class PurchasesScreen(QWidget):
                         + (f" {p['received_at']}" if p.get("received_at") else "") + "</span>")
         if meta:
             lines.append(" · ".join(meta))
-        removed = [(as_copies(e).name, e["removed"]) for e in p["entries"] if e.get("removed")]
+        removed = [line for line in purchases.lines(p) if line.removed]
         if removed:
-            count = sum(n for _, n in removed)
-            refund = sum(e["purchasePrice"] * e["removed"] for e in p["entries"] if e.get("removed"))
-            names = ", ".join(f"{n}x {name}" if n > 1 else name for name, n in removed)
+            count = sum(line.removed for line in removed)
+            refund = sum(line.purchase_price * line.removed for line in removed)
+            names = ", ".join(f"{line.removed}x {line.name}" if line.removed > 1 else line.name for line in removed)
             lines.append(f"Removed (not received): {plural(count, 'card')}, {euro(refund)} — {names}")
-        unresolved = [e.name for e in purchases.received_entries(p) if e.get("unresolved")]
+        unresolved = [line.name for line in purchases.received_entries(p) if line.unresolved]
         if unresolved:
             lines.append("Not found on Scryfall (no image / price): " + ", ".join(unresolved))
         if p.get("csv_check"):
@@ -264,7 +264,7 @@ class PurchasesScreen(QWidget):
         problems = []
         if purchase.get("csv_check") and "MISMATCH" in purchase["csv_check"]:
             problems.append(purchase["csv_check"])
-        unresolved = [as_copies(e).name for e in purchase["entries"] if e.get("unresolved")]
+        unresolved = [line.name for line in purchases.lines(purchase) if line.unresolved]
         if unresolved:
             problems.append("Not found on Scryfall (kept without image / price):\n    "
                             + "\n    ".join(unresolved))
@@ -308,13 +308,13 @@ class PurchasesScreen(QWidget):
             self._received_btn.setStyleSheet("")
 
     # ------------------------------------------------- removing cards
-    def _matching(self, tile: dict) -> list:
-        """The purchase's stored entries a grid tile stands for (a tile is
-        one printing + finish, all languages — see models.card.merge_languages)."""
-        key = as_copies(tile).printing_key[:3]
-        return [e for e in self._purchase["entries"] if as_copies(e).printing_key[:3] == key]
+    def _matching(self, tile: Copies) -> list[purchases.PurchaseLine]:
+        """The purchase's lines a grid tile stands for (a tile is one
+        printing + finish, all languages — see models.card.merge_languages)."""
+        key = tile.printing_key[:3]
+        return [line for line in purchases.lines(self._purchase) if line.printing_key[:3] == key]
 
-    def _on_card_menu(self, tile: dict, pos: QPoint):
+    def _on_card_menu(self, tile: Copies, pos: QPoint):
         """Right-click on a card: remove one copy / all copies."""
         name = tile.name
         menu = QMenu(self)
@@ -326,18 +326,18 @@ class PurchasesScreen(QWidget):
         if picked is None:
             return
 
-        entries = self._matching(tile)
+        lines = self._matching(tile)
         if picked is remove_all:
-            for e in entries:
-                e["removed"] = e["quantity"]
+            for line in lines:
+                line.removed = line.quantity
         else:
-            e = next(e for e in reversed(entries) if e["quantity"] - e.get("removed", 0) > 0)
-            e["removed"] = e.get("removed", 0) + 1
+            line = next(line for line in reversed(lines) if line.quantity - line.removed > 0)
+            line.removed += 1
         self._save_and_refresh()
 
     def _restore_removed(self):
-        for e in self._purchase["entries"]:
-            e.pop("removed", None)
+        for line in purchases.lines(self._purchase):
+            line.removed = 0
         self._save_and_refresh()
 
     def _save_and_refresh(self):
@@ -347,7 +347,7 @@ class PurchasesScreen(QWidget):
         self._update_restore_button()
 
     def _update_restore_button(self):
-        self._restore_btn.setVisible(any(e.get("removed") for e in self._purchase["entries"]))
+        self._restore_btn.setVisible(any(line.removed for line in purchases.lines(self._purchase)))
 
     # ---------------------------------------------------------- export
     def _export_csv(self):

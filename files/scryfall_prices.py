@@ -28,6 +28,7 @@ import cache_io
 import paths
 import progress
 import scryfall
+from models.card import copies_of
 
 PRICE_KEYS = ("eur", "eur_foil", "usd", "usd_foil")
 
@@ -73,7 +74,7 @@ def refresh(entries: list, only_new: bool = False, scryfall_updated: str | None 
     errors (the collection keeps the prices it has then)."""
     today = date.today().isoformat()
     saved = _load()
-    ids = {e["card"].get("scryfall_id") for e in entries} - {None, ""}
+    ids = {c.printing.scryfall_id for c in copies_of(entries)} - {None, ""}
     prices = dict(saved["prices"])  # the last prices stay until new ones arrive
     marker = saved.get("scryfall_updated")
     # printings already fetched by a full fetch of these same Scryfall prices that was cut short
@@ -137,12 +138,8 @@ def apply(entries: list):
     if not saved["prices"]:
         return
     stamp = f"{saved['fetched']}T00:00:00Z"
-    for entry in entries:
-        sp = saved["prices"].get(entry["card"].get("scryfall_id"))
+    for card in (c.printing for c in copies_of(entries)):
+        sp = saved["prices"].get(card.scryfall_id)
         if sp is None:
             continue
-        prices = entry["card"].setdefault("prices", {})
-        for k in PRICE_KEYS:
-            prices[k] = sp[k]
-        prices["lastUpdatedAtUtc"] = stamp
-        prices["source"] = "scryfall"
+        card.update_prices({**{k: sp[k] for k in PRICE_KEYS}, "lastUpdatedAtUtc": stamp, "source": "scryfall"})

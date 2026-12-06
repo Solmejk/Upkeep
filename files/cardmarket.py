@@ -23,6 +23,8 @@ from datetime import datetime
 from pathlib import Path
 
 import scryfall
+from models.card import FOIL
+from models.purchases import PurchaseLine
 
 # ---------------------------------------------------------------- settings
 # Cardmarket condition -> (Moxfield CSV condition, Moxfield API condition)
@@ -351,43 +353,48 @@ def import_purchase(pdf: Path) -> dict:
 
 # ------------------------------------------------------- Moxfield export
 
-def _export_set_and_number(entry: dict):
+def _lines(entries: list) -> list[PurchaseLine]:
+    return [e if isinstance(e, PurchaseLine) else PurchaseLine(e) for e in entries]
+
+
+def _export_set_and_number(entry: PurchaseLine):
     """(set, number) for Moxfield: the Scryfall printing when it was
     resolved, else the best guess from Cardmarket's codes."""
-    if not entry.get("unresolved"):
-        return entry["card"]["set"], entry["card"]["cn"]
-    line = entry["cardmarket"]
+    if not entry.unresolved:
+        return entry.set_code, entry.cn
+    line = entry.cardmarket_line
     return cardmarket_set_and_number(line["cm_set"], line["number"])
 
 
 def moxfield_csv(entries: list) -> str:
-    """Moxfield > Collection > Import (CSV) file contents."""
+    """Moxfield > Collection > Import (CSV) file contents. entries: a
+    purchase's lines (PurchaseLine, or the stored dictionaries)."""
     out = io.StringIO()
     w = csv.writer(out, quoting=csv.QUOTE_ALL, lineterminator="\n")
     w.writerow(["Count", "Tradelist Count", "Name", "Edition", "Condition",
                 "Language", "Foil", "Tags", "Last Modified", "Collector Number",
                 "Alter", "Proxy", "Purchase Price"])
-    for e in entries:
-        line = e["cardmarket"]
+    for e in _lines(entries):
+        line = e.cardmarket_line
         edition, number = _export_set_and_number(e)
-        w.writerow([e["quantity"], 0, e["card"]["name"], edition,
+        w.writerow([e.quantity, 0, e.name, edition,
                     CONDITION[line["cm_condition"]][0], LANGUAGE[line["cm_language"]][0],
-                    "foil" if e["isFoil"] else "", "", "", number, "False", "False",
-                    f'{e["purchasePrice"]:.2f}'])
+                    "foil" if e.finish == FOIL else "", "", "", number, "False", "False",
+                    f'{e.purchase_price:.2f}'])
     return out.getvalue()
 
 
 def moxfield_list(entries: list) -> str:
     """Plain decklist text for a Moxfield deck / binder "Import" box."""
     rows = []
-    for e in entries:
+    for e in _lines(entries):
         edition, number = _export_set_and_number(e)
-        row = f'{e["quantity"]} {e["card"]["name"]}'
+        row = f'{e.quantity} {e.name}'
         if edition:
             row += f" ({edition.upper()})"
             if number:
                 row += f" {number}"
-        if e["isFoil"]:
+        if e.finish == FOIL:
             row += " *F*"
         rows.append(row)
     return "\n".join(rows) + "\n"

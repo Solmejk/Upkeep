@@ -46,9 +46,9 @@ def cards_by_language(deck) -> list[Copies]:
     for card in deck.cards:
         split = language_split(deck, card)
         if len(split) == 1:
-            cards.append({**card, "language": next(iter(split))})
+            cards.append({**card.raw, "language": next(iter(split))})
         else:
-            cards.append({**card, "languages": split})
+            cards.append({**card.raw, "languages": split})
     return copies_of(cards)
 
 
