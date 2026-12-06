@@ -15,10 +15,9 @@ from PySide6.QtWidgets import (
     QListView, QStyledItemDelegate, QStyle, QStyleOptionViewItem,
 )
 
-import card_sort
 import scryfall
 from text_format import search_results
-from languages import entry_language
+from models.card import as_copies
 from ui.image_loader import ImageLoader
 from ui.components.image_tile import make_placeholder, paint_tint_overlay
 from ui import theme
@@ -329,10 +328,10 @@ def entry_payload(entry: dict) -> dict:
         "set": card.get("set", ""),
         "cn": card.get("cn", ""),
         "quantity": entry["quantity"],
-        "price": card_sort.copy_price(entry) or 0,  # foil price for foils, like the Sort menu
+        "price": as_copies(entry).price() or 0,  # foil price for foils, like the Sort menu
         "image_url": scryfall.image_url(card.get("scryfall_id", "")),
         "isFoil": entry.get("isFoil", False),
         "finish": entry.get("finish", ""),
-        "language": entry_language(entry),
+        "language": as_copies(entry).language,
         "languages": entry.get("languages"),  # Collection screen: {code: copies}
     }

@@ -19,7 +19,7 @@ from pathlib import Path
 import cardmarket
 from text_format import euro, plural
 from models import purchases
-from printing import entry_printing_key
+from models.card import as_copies
 from ui.components.section_card import back_button
 from ui.background import run_in_background
 from ui.icon_utils import check_icon
@@ -311,8 +311,8 @@ class PurchasesScreen(QWidget):
     def _matching(self, tile: dict) -> list:
         """The purchase's stored entries a grid tile stands for (a tile is
         one printing + finish, all languages — see models.card.merge_languages)."""
-        key = entry_printing_key(tile)[:3]
-        return [e for e in self._purchase["entries"] if entry_printing_key(e)[:3] == key]
+        key = as_copies(tile).printing_key[:3]
+        return [e for e in self._purchase["entries"] if as_copies(e).printing_key[:3] == key]
 
     def _on_card_menu(self, tile: dict, pos: QPoint):
         """Right-click on a card: remove one copy / all copies."""

@@ -12,7 +12,6 @@ import availability
 import card_sort
 from text_format import euro
 from ui.components.sort_button import build_sort_button
-from printing import deck_card_printing_key, entry_printing_key
 from models.card import merge_languages
 from app import MTGApp
 from models import price_history, value_history
@@ -210,10 +209,10 @@ class CollectionScreen(QWidget):
             if not deck.active:
                 continue
             for card in deck.cards:
-                key = deck_card_printing_key(card)[:3]
-                used[key] = used.get(key, 0) + card["quantity"]
+                key = card.printing_key[:3]
+                used[key] = used.get(key, 0) + card.quantity
         return {"is": {
-            "used": lambda entry: used.get(entry_printing_key(entry)[:3], 0) >= entry["quantity"],
+            "used": lambda tile: used.get(tile.printing_key[:3], 0) >= tile.quantity,
             "unique": availability.unique_check(self.app.collection.cards),
         }}
 

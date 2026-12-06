@@ -15,9 +15,9 @@ missing from older rows). About 12 bytes per printing per day — roughly
 from datetime import date, timedelta
 
 import cache_io
-import printing
 import paths
 import scryfall_prices
+from models.card import copies_of
 
 _cache = {"mtime": None, "data": None}  # parsed file, reused until it changes
 
@@ -66,7 +66,7 @@ def days() -> list:
 
 def price_on(day: str, scryfall_id: str, foil: bool):
     """A printing's price on a recorded day — the foil price for foil
-    copies when there is one (like card_sort.copy_price). None if unknown."""
+    copies when there is one (like Copies.price). None if unknown."""
     data = _load()
     i = _cache["index"].get(scryfall_id)
     row = data["days"].get(day)
@@ -146,11 +146,11 @@ def movers(tiles: list, period: str = "last"):
         if best[key] is None or value > score[key]:
             best[key], score[key] = mover, value
 
-    for tile in tiles:
-        sid = tile["card"].get("scryfall_id")
+    for tile in copies_of(tiles):
+        sid = tile.printing.scryfall_id
         if not sid:
             continue
-        foil = printing.is_foil(tile)
+        foil = tile.is_foil
         old, new = price_on(prev_day, sid, foil), price_on(last_day, sid, foil)
         if old is None and new is not None:  # added since: from its first price
             old = next((p for p in (price_on(d, sid, foil) for d in later_days) if p is not None), None)

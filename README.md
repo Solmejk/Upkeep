@@ -163,10 +163,11 @@ files/
 ├── scryfall_prices.py, sync.py, sync_log.py          refreshing from Moxfield / Scryfall
 ├── cardmarket.py          Cardmarket PDF → purchase (+ Moxfield export)
 ├── token_print.py         token sheets (.docx)
-├── card_search.py, card_sort.py, printing.py, ...    card logic
+├── card_search.py, card_sort.py, deck_stats.py, ...  search, sorting, deck stats
 ├── availability.py        which of a deck's cards you own / have free
 ├── text_format.py         "3 cards", "€1,234.50" — the same everywhere
-├── models/                collection, decks, purchases, card tags,
+├── models/                card.py (Printing, Copies: what a card is),
+│   │                      collection, decks, purchases, card tags,
 │   │                      value / price history, ...
 │   └── game_tracker/      data, store (GameTracker), elo, stats
 └── ui/

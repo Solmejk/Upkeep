@@ -46,10 +46,20 @@ names ("ja" -> "Japanese") are in languages.
 import re
 from collections.abc import MutableMapping
 
-import card_fields
-import printing as printing_keys
 import scryfall
-from languages import DEFAULT_LANGUAGE, entry_language, language_name
+from languages import DEFAULT_LANGUAGE, language_name
+
+# A copy's finish (Copies.finish). Moxfield writes "nonFoil" / "foil" /
+# "etched" plus an isFoil flag (older data has only the flag).
+NONFOIL, FOIL, ETCHED = "nonfoil", "foil", "etched"
+
+
+def normalize_finish(is_foil: bool, finish: str) -> str:
+    """NONFOIL / FOIL / ETCHED from Moxfield's isFoil flag and finish text."""
+    finish = str(finish or "").lower()
+    if finish == ETCHED:
+        return ETCHED
+    return FOIL if is_foil or finish == FOIL else NONFOIL
 
 
 class _DictView(MutableMapping):
@@ -129,6 +139,11 @@ class Printing(_DictView):
         return self.raw.get("rarity", "")
 
     @property
+    def released_at(self) -> str:
+        """"2021-04-23" ("" if unknown)."""
+        return self.raw.get("released_at", "")
+
+    @property
     def layout(self) -> str:
         return self.raw.get("layout", "")
 
@@ -141,7 +156,10 @@ class Printing(_DictView):
     def face_field(self, field: str):
         """`field` of the card — of its front face if the top-level value
         is empty (double-faced cards). None if neither has it."""
-        return card_fields.face_field(self.raw, field)
+        value = self.raw.get(field)
+        if value in (None, "") and self.faces:
+            value = self.faces[0].get(field)
+        return value
 
     def every_face(self, field: str) -> list:
         """Non-empty values of `field` on the card and on each face."""
@@ -156,12 +174,13 @@ class Printing(_DictView):
     @property
     def front_type(self) -> str:
         """The front face's type line ("Sorcery // Land" -> "Sorcery")."""
-        return card_fields.front_type(self.raw)
+        return self.type_line.split("//")[0]
 
     @property
     def is_land(self) -> bool:
-        """The front face is a land (an MDFC spell // land is a spell)."""
-        return card_fields.is_land(self.raw)
+        """The front face is a land (so an MDFC spell // land counts as a
+        spell, and a land // spell as a land)."""
+        return "Land" in self.front_type
 
     @property
     def is_legendary_creature(self) -> bool:
@@ -188,8 +207,10 @@ class Printing(_DictView):
         return [s.upper() for s in re.findall(r"\{([^}]+)\}", self.mana_cost)]
 
     @property
-    def mana_value(self) -> float:
-        return float(self.raw.get("cmc") or 0)
+    def mana_value(self) -> float | None:
+        """None if unknown (decks cached before full card data was kept)."""
+        cmc = self.raw.get("cmc")
+        return None if cmc is None else float(cmc)
 
     @property
     def colors(self) -> set[str]:
@@ -288,26 +309,34 @@ class Copies(_DictView):
     # -------------------------------------------------------------- finish
     @property
     def finish(self) -> str:
-        """printing.NONFOIL / FOIL / ETCHED."""
-        return printing_keys.finish_of(self.raw)
+        """NONFOIL / FOIL / ETCHED."""
+        return normalize_finish(self.raw.get("isFoil"), self.raw.get("finish"))
 
     @property
     def is_foil(self) -> bool:
         """Foil or etched — priced at the foil price."""
-        return self.finish != printing_keys.NONFOIL
+        return self.finish != NONFOIL
 
     # ------------------------------------------------------------ language
     @property
     def language(self) -> str:
         """The copies' language code ("en", "ja", …): as the collection
         records it, else the printing's own (Moxfield decks don't say)."""
-        return entry_language(self.raw)
+        language = self.raw.get("language")  # collection: {"code", "name"}; deck cards: a code
+        if isinstance(language, dict):
+            language = language.get("code")
+        if language:
+            return str(language).lower()
+        return self.printing.lang
 
     @property
     def languages(self) -> dict[str, int]:
         """{language code: copies}: a collection tile's breakdown, else all
         of them in `language`."""
-        return dict(self.raw.get("languages") or {self.language: self.quantity})
+        breakdown = self.raw.get("languages")
+        if breakdown:
+            return {str(code).lower(): n for code, n in breakdown.items()}
+        return {self.language: self.quantity}
 
     @property
     def language_names(self) -> list[str]:
@@ -334,8 +363,7 @@ class Copies(_DictView):
     def printing_key(self) -> tuple:
         """(set, cn, finish, language): one exact owned version — how
         copies are matched up between the collection and decks."""
-        return printing_keys.printing_key(self.set_code, self.cn, self.raw.get("isFoil"), self.raw.get("finish"),
-                                          self.language)
+        return (self.set_code.lower(), self.cn, self.finish, self.language)
 
     # -------------------------------------------------------------- prices
     def price(self, currency: str = "eur"):
@@ -353,10 +381,15 @@ class Copies(_DictView):
         return (self.price() or 0) * self.quantity
 
 
+def as_copies(raw) -> Copies:
+    """`raw` as Copies (as it is if it already is one)."""
+    return raw if isinstance(raw, Copies) else Copies(raw)
+
+
 def copies_of(raws: list) -> list[Copies]:
     """Copies for each dictionary in a list (a collection's entries, a
     deck's cards). Ones that already are Copies are kept as they are."""
-    return [raw if isinstance(raw, Copies) else Copies(raw) for raw in raws]
+    return [as_copies(raw) for raw in raws]
 
 
 def merge_languages(copies: list) -> list[Copies]:

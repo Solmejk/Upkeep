@@ -3,10 +3,9 @@ active decks: how many of each card are owned, how many are already tied
 up elsewhere, and how many are actually free to use."""
 
 import scryfall
-from languages import entry_language
 from models import deck_languages
+from models.card import Copies, as_copies, copies_of
 from models.deck import Deck
-from printing import deck_card_printing_key, printing_key
 
 FREE = "free"
 USED = "used"
@@ -23,10 +22,7 @@ def count_in_collection(collection, card_name: str) -> int:
     """Total copies of `card_name` owned, summed across every printing in
     `collection` (a models.collection.Collection)."""
     target = card_name.lower()
-    return sum(
-        entry["quantity"] for entry in collection.cards
-        if entry["card"]["name"].lower() == target
-    )
+    return sum(c.quantity for c in collection.cards if c.name.lower() == target)
 
 
 def count_in_other_decks(decks, card_name: str) -> int:
@@ -37,9 +33,7 @@ def count_in_other_decks(decks, card_name: str) -> int:
     for deck in decks:
         if not deck.active:  # archived decks don't tie up cards
             continue
-        for card in deck.cards:
-            if card["name"].lower() == target:
-                total += card["quantity"]
+        total += sum(c.quantity for c in deck.cards if c.name.lower() == target)
     return total
 
 
@@ -49,24 +43,17 @@ def unique_check(collection_entries: list):
     one copy in each of two printings isn't unique). Works for collection
     entries and deck cards alike."""
     owned = {}
-    for entry in collection_entries:
-        name = entry["card"]["name"]
-        owned[name] = owned.get(name, 0) + entry["quantity"]
-    return lambda entry: owned.get((entry.get("card") or entry)["name"], 0) == 1
+    for c in copies_of(collection_entries):
+        owned[c.name] = owned.get(c.name, 0) + c.quantity
+    return lambda entry: owned.get(as_copies(entry).name, 0) == 1
 
 
 def owned_printings(collection, card_name: str) -> list[dict]:
     """Which specific printings are owned, and how many of each."""
     target = card_name.lower()
     return [
-        {
-            "set": entry["card"].get("set", ""),
-            "cn": entry["card"].get("cn", ""),
-            "quantity": entry["quantity"],
-            "language": entry_language(entry),
-        }
-        for entry in collection.cards
-        if entry["card"]["name"].lower() == target
+        {"set": c.set_code, "cn": c.cn, "quantity": c.quantity, "language": c.language}
+        for c in collection.cards if c.name.lower() == target
     ]
 
 
@@ -77,7 +64,7 @@ def used_in_decks(decks, card_name: str) -> list[dict]:
     for deck in decks:
         if not deck.active:
             continue
-        quantity = sum(c["quantity"] for c in deck.cards if c["name"].lower() == target)
+        quantity = sum(c.quantity for c in deck.cards if c.name.lower() == target)
         if quantity > 0:
             used.append({"deck_name": deck.name, "quantity": quantity})
     return used
@@ -87,25 +74,26 @@ def used_in_decks_by_printing(decks, card: dict) -> list[dict]:
     """Like used_in_decks, but only counting decks that use this exact
     printing + finish + language (set, collector number, foil/etched,
     language) — for a specific owned copy, e.g. a card clicked in the
-    collection. card: a flat dict with set/cn/isFoil/finish/language."""
-    key = printing_key(card.get("set", ""), card.get("cn", ""), card.get("isFoil"), card.get("finish"),
-                       card.get("language"))
+    collection. card: Copies, or a dict any Copies can read (e.g. the flat
+    set/cn/isFoil/finish/language of a card popup)."""
+    key = as_copies(card).printing_key
     used = []
     for deck in decks:
         if not deck.active:
             continue
         quantity = sum(
             deck_languages.language_split(deck, c).get(key[3], 0)
-            for c in deck.cards if deck_card_printing_key(c)[:3] == key[:3]
+            for c in deck.cards if c.printing_key[:3] == key[:3]
         )
         if quantity > 0:
             used.append({"deck_name": deck.name, "quantity": quantity})
     return used
 
 
-def check_availability(app, checked_cards: list[dict]) -> list[dict]:
-    """checked_cards: card dicts as produced by Deck (name/quantity/...).
-    Returns each card augmented with owned/used/available/missing/status/
+def check_availability(app, checked_cards: list) -> list[Copies]:
+    """checked_cards: a deck's cards (Deck.cards). Returns each card as
+    Copies (the deck's card, its printing and all) augmented with
+    owned/used/available/missing/status/
     missing_cost/cheapest_set/owned_printings/used_in_decks, where status
     is FREE (enough free copies), USED (owned but not enough free copies —
     some/all tied up in other active decks), or UNOWNED. missing_cost is
@@ -166,7 +154,7 @@ def check_availability(app, checked_cards: list[dict]) -> list[dict]:
             "used_in_decks": used_in_decks(app.decks, card["name"]),
             "cheapest_set": cheapest_set,
         })
-    return results
+    return copies_of(results)
 
 
 def check_deck(app, deck_id: str, refetch: bool = True):

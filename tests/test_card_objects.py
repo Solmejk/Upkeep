@@ -1,9 +1,7 @@
 """models/card.py: Printing and Copies over the app's card dictionaries."""
 
-import card_sort
-import printing
 from conftest import make_entry
-from models.card import Copies, Printing, copies_of
+from models.card import ETCHED, FOIL, NONFOIL, Copies, Printing, copies_of
 
 
 def deck_card(**overrides) -> dict:
@@ -67,28 +65,36 @@ def test_printing_price_falls_back_from_foil():
 
 def test_collection_entry():
     c = Copies(make_entry("Sol Ring", quantity=3, eur=2.0, eur_foil=9.0, language="ja"))
-    assert (c.name, c.quantity, c.finish, c.is_foil) == ("Sol Ring", 3, printing.NONFOIL, False)
+    assert (c.name, c.quantity, c.finish, c.is_foil) == ("Sol Ring", 3, NONFOIL, False)
     assert c.language == "ja" and c.languages == {"ja": 3} and c.language_names == ["Japanese"]
     assert c.price() == 2.0 and c.value == 6.0
 
 
 def test_foil_and_etched_are_priced_as_foil():
     foil = Copies(make_entry("Sol Ring", foil=True, eur=2.0, eur_foil=9.0))
-    assert foil.finish == printing.FOIL and foil.price() == 9.0
+    assert foil.finish == FOIL and foil.price() == 9.0
     etched = make_entry("Sol Ring", eur=2.0, eur_foil=9.0)
     etched["finish"] = "etched"
-    assert Copies(etched).finish == printing.ETCHED and Copies(etched).price() == 9.0
+    assert Copies(etched).finish == ETCHED and Copies(etched).price() == 9.0
 
 
-def test_agrees_with_the_old_helpers():
-    """Until stage 3 replaces them, both must give the same answers."""
-    entries = [make_entry("A", eur=1.0, eur_foil=4.0, foil=True), make_entry("B", eur=None, language="de"),
-               make_entry("C", eur=3.0, eur_foil=None, foil=True)]
-    for raw in entries:
-        assert Copies(raw).price() == card_sort.copy_price(raw)
-        assert Copies(raw).printing_key == printing.entry_printing_key(raw)
-    for raw in (deck_card(), deck_card(isFoil=True, finish="foil"), deck_card(card={"name": "Old"})):
-        assert Copies(raw).printing_key == printing.deck_card_printing_key(raw)
+def test_prices_and_printing_keys():
+    foil = Copies(make_entry("A", set_code="C21", cn="263", eur=1.0, eur_foil=4.0, foil=True))
+    assert foil.price() == 4.0 and foil.printing_key == ("c21", "263", FOIL, "en")
+    unpriced = Copies(make_entry("B", eur=None, language="DE"))
+    assert unpriced.price() is None and unpriced.value == 0 and unpriced.printing_key[3] == "de"
+    no_foil_price = Copies(make_entry("C", eur=3.0, eur_foil=None, foil=True))
+    assert no_foil_price.price() == 3.0  # falls back to the regular price
+    # a deck card's own set / cn win over its (possibly incomplete) printing
+    assert Copies(deck_card(card={"name": "Old"})).printing_key == ("cmm", "410", NONFOIL, "en")
+    assert Copies(deck_card(isFoil=True, finish="foil")).printing_key == ("cmm", "410", FOIL, "en")
+
+
+def test_finish_from_moxfield_s_fields():
+    assert Copies({"isFoil": False, "finish": "nonFoil"}).finish == NONFOIL
+    assert Copies({"isFoil": True, "finish": ""}).finish == FOIL  # older data: only the flag
+    assert Copies({"isFoil": False, "finish": "Etched"}).finish == ETCHED
+    assert Copies({"finish": "foil"}).finish == FOIL  # a showcase ref
 
 
 def test_deck_card_language_defaults_to_the_printing():
@@ -146,7 +152,7 @@ def test_merge_languages_combines_a_printing_s_languages():
     foil = make_entry("Surveyor's Scope", quantity=1, foil=True)
     tiles = merge_languages([en, fr, foil])
     assert [(t.quantity, t.finish, t.languages) for t in tiles] == [
-        (3, printing.NONFOIL, {"en": 1, "fr": 2}), (1, printing.FOIL, {"en": 1})]
+        (3, NONFOIL, {"en": 1, "fr": 2}), (1, FOIL, {"en": 1})]
     assert all(isinstance(t, Copies) for t in tiles)
     assert en["quantity"] == 1 and "languages" not in en  # the entries given aren't changed
 

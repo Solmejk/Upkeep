@@ -10,10 +10,10 @@ from PySide6.QtCore import Qt, QSize, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QLabel, QPushButton, QScrollArea, QToolButton
 
-import printing
 import scryfall
 from image_cache import get_image_path
-from languages import DEFAULT_LANGUAGE, deck_card_language, language_name
+from languages import DEFAULT_LANGUAGE, language_name
+from models.card import as_copies
 from ui.components.image_tile import round_pixmap
 from ui.components.overlay_modal import OverlayModal
 from ui.components.value_chart import ValueChart
@@ -214,12 +214,12 @@ class CardModal(OverlayModal):
             breakdown = ", ".join(f"{n}x {language_name(code)}" for code, n in languages.items())
             self._language_label.setText(f"Languages: {breakdown}")
         else:
-            self._language_label.setText(f"Language: {language_name(deck_card_language(card))}")
+            self._language_label.setText(f"Language: {language_name(as_copies(card).language)}")
 
         self._token_printing_btn.setVisible(bool(card.get("uid")))  # deck tokens carry a uid
         self._show_tags()
 
-        history = price_history.series(card["scryfall_id"], printing.is_foil(card)) if card.get("scryfall_id") else []
+        history = price_history.series(card["scryfall_id"], as_copies(card).is_foil) if card.get("scryfall_id") else []
         self._price_chart.setHistory(history)
         self._price_chart.setVisible(bool(history))
 

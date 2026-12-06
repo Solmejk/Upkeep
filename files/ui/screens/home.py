@@ -15,7 +15,6 @@ from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QFrame
 import daily_commander
 import scryfall
 from app import MTGApp
-from card_fields import front_type
 from text_format import plural
 from models import game_tracker as gt
 from ui.components.card_grid_view import entry_payload
@@ -171,7 +170,7 @@ class _CommanderOfTheDay(QFrame):
         name.setToolTip("Click for the card")
         text.addWidget(name)
 
-        details = [front_type(card).strip()]
+        details = [entry.printing.front_type.strip()]
         copies = daily_commander.copies_owned(entries, card["name"])
         details.append(f"{plural(copies, 'copy', 'copies')} owned")
         info = QLabel("<br>".join(html.escape(d) for d in details if d))
