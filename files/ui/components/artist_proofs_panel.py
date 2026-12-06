@@ -7,7 +7,7 @@ Both open CardImageEditorDialog (see models.artist_proofs).
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea
 
-from text_format import plural
+from core.text_format import plural
 from models import artist_proofs
 from ui.components.card_image_editor import CardImageEditorDialog
 from ui.components.card_picker import CardPickerDialog

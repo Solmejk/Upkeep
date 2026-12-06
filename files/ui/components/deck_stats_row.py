@@ -8,7 +8,7 @@ deck_stats. Call set_cards() with models.deck.Deck.cards-shaped cards.
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel
 
-import deck_stats
+from logic import deck_stats
 from ui.components.color_pie import ColorLegend, ColorPie
 from ui.components.mana_curve import ManaCurveChart
 

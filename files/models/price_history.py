@@ -14,9 +14,9 @@ missing from older rows). About 12 bytes per printing per day — roughly
 
 from datetime import date, timedelta
 
-import cache_io
-import paths
-import scryfall_prices
+from core import cache_io
+from core import paths
+from services import scryfall_prices
 from models.card import copies_of
 
 _cache = {"mtime": None, "data": None}  # parsed file, reused until it changes

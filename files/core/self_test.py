@@ -14,7 +14,7 @@ import io
 import sys
 import traceback
 
-import paths
+from core import paths
 
 
 def _bundled_files():
@@ -55,7 +55,8 @@ def _pdf_reading():
 
 def _app_modules():
     import importlib
-    for name in ("cardmarket", "collection_import", "token_print", "scryfall_prices", "updater", "single_instance", "ui.main_window"):
+    for name in ("importers.cardmarket", "importers.collection_import", "importers.token_print",
+                 "services.scryfall_prices", "services.updater", "core.single_instance", "ui.main_window"):
         importlib.import_module(name)  # each must import cleanly in the build
     from models import game_tracker
     game_tracker.GameTracker(paths.USER_ROOT / ".self_test_tracker.json")
@@ -73,7 +74,7 @@ CHECKS = [
 
 def run() -> int:
     """Runs every check, writes the report, returns the exit code."""
-    from version import VERSION
+    from core.version import VERSION
     lines = [f"Upkeep {VERSION} self-test ({'packaged' if paths.FROZEN else 'from source'})",
              f"data folder: {paths.USER_ROOT}", ""]
     failed = 0

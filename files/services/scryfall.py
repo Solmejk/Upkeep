@@ -8,7 +8,7 @@ import time
 
 import requests
 
-from rate_limit import RateLimiter
+from services.rate_limit import RateLimiter
 
 BASE_IMAGE_URL = "https://cards.scryfall.io/normal/front"
 SEARCH_URL = "https://api.scryfall.com/cards/search"

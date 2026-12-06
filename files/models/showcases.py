@@ -16,8 +16,8 @@ shows if that copy later leaves the collection.
 
 import uuid
 
-import cache_io
-import paths
+from core import cache_io
+from core import paths
 from models.card import Copies, as_copies, copies_of
 
 

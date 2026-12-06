@@ -12,12 +12,12 @@ from PySide6.QtWidgets import (
     QScrollArea, QToolButton, QMessageBox,
 )
 
-import availability
-import moxfield
+from logic import availability
+from services import moxfield
 from app import MTGApp
 from models import saved_availability_decks
-from paths import ASSETS_DIR
-from text_format import euro
+from core.paths import ASSETS_DIR
+from core.text_format import euro
 from ui.components.section_card import back_button
 from ui.background import run_in_background
 from ui.components.card_section import rebuild_card_sections, quantity_caption

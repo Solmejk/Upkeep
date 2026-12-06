@@ -17,9 +17,9 @@ from PySide6.QtCore import QObject, QUrl, Qt, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QApplication, QMessageBox, QProgressBar, QProgressDialog
 
-import updater
+from services import updater
 from ui.background import run_in_background
-from version import VERSION
+from core.version import VERSION
 
 NOTES_PREVIEW = 600  # characters of release notes shown in the update prompt
 

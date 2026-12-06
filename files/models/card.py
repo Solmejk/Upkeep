@@ -50,8 +50,8 @@ names ("ja" -> "Japanese") are in languages.
 
 import re
 
-import scryfall
-from languages import DEFAULT_LANGUAGE, language_name
+from services import scryfall
+from core.languages import DEFAULT_LANGUAGE, language_name
 
 # Layouts with a second face on the back of the card
 DOUBLE_FACED_LAYOUTS = {"transform", "modal_dfc", "meld", "reversible_card"}

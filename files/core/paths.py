@@ -22,7 +22,9 @@ APP_NAME = "Upkeep"
 OLD_APP_NAME = "MTG Collection Manager"  # the app's name before it was Upkeep
 FROZEN = getattr(sys, "frozen", False)  # running as the packaged .exe
 
-RESOURCE_ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).parent))
+# from source: files/ (this file is files/core/paths.py)
+_SOURCE_ROOT = Path(__file__).resolve().parent.parent
+RESOURCE_ROOT = Path(getattr(sys, "_MEIPASS", _SOURCE_ROOT))
 if FROZEN:
     _appdata = Path(os.environ.get("APPDATA") or Path.home())
     USER_ROOT = _appdata / APP_NAME
@@ -32,7 +34,7 @@ if FROZEN:
         except OSError:
             pass  # in use or locked: start fresh rather than fail to start
 else:
-    USER_ROOT = Path(__file__).parent
+    USER_ROOT = _SOURCE_ROOT
 
 ASSETS_DIR = RESOURCE_ROOT / "assets"
 STYLE_PATH = RESOURCE_ROOT / "ui" / "style.qss"

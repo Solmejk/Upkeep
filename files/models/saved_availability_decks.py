@@ -4,8 +4,8 @@ again. Stored as an ordered list of {deck_id, name, url} in a single
 saved_availability_decks.json file, keyed/deduped by deck_id.
 """
 
-import cache_io
-from paths import SAVED_AVAILABILITY_DECKS_PATH
+from core import cache_io
+from core.paths import SAVED_AVAILABILITY_DECKS_PATH
 
 
 def get_saved() -> list[dict]:

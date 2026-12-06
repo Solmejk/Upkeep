@@ -12,9 +12,9 @@ from app import MTGApp
 from ui.flow_layout import FlowLayout
 from ui.layout_utils import clear_layout
 from ui.components.image_tile import ImageTile
-from card_sort import name_key
+from logic.card_sort import name_key
 from models.deck import SOURCE_MOXFIELD
-from text_format import plural
+from core.text_format import plural
 from ui.components.toggle_switch import ToggleSwitch
 from ui.components.sticky_page import StickyHeaderPage
 

@@ -6,9 +6,9 @@ never touches it), keyed by Moxfield's id for the token itself
     {uid: {"scryfall_id", "set", "cn", "set_name"}}
 """
 
-import cache_io
-import paths
-import scryfall
+from core import cache_io
+from core import paths
+from services import scryfall
 from models.deck import DeckToken
 
 

@@ -1,8 +1,8 @@
 """progress.py: the sync progress the sidebar shows."""
 
-import progress
-import moxfield
-import rate_limit
+from core import progress
+from services import moxfield
+from services import rate_limit
 from models.collection import Collection
 
 

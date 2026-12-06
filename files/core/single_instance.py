@@ -22,7 +22,7 @@ import sys
 from PySide6.QtCore import QDir, QLockFile, QObject, Qt
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 
-import paths
+from core import paths
 
 _USER = re.sub(r"[^A-Za-z0-9_-]", "_", getpass.getuser() or "user")
 _NAME = re.sub(r"[^A-Za-z0-9_-]", "_", paths.APP_NAME)

@@ -4,10 +4,10 @@ Used both for the current user's own decks and for ad-hoc decks fetched
 by URL (the Availability screen's "checked" deck).
 """
 
-import cache_io
-import moxfield
-import paths
-import scryfall
+from core import cache_io
+from services import moxfield
+from core import paths
+from services import scryfall
 from models.card import Copies, copies_of
 from models.deck_state import is_active, set_active
 

@@ -3,7 +3,7 @@ these exact copies counted apart from other versions."""
 
 from types import SimpleNamespace
 
-import availability
+from logic import availability
 from conftest import make_entry
 from models import deck_languages
 from models.card import Copies, copies_of

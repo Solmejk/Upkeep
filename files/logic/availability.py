@@ -2,7 +2,7 @@
 active decks: how many of each card are owned, how many are already tied
 up elsewhere, and how many are actually free to use."""
 
-import scryfall
+from services import scryfall
 from models import deck_languages
 from models.card import Copies, as_copies, copies_of
 from models.deck import Deck

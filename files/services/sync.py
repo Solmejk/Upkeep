@@ -8,10 +8,10 @@ sync log (sync_log.py). source: what triggered the sync, for the log
 
 import sys
 
-import collection_import
-import scryfall
-import scryfall_prices
-import sync_log
+from importers import collection_import
+from services import scryfall
+from services import scryfall_prices
+from core import sync_log
 from models import price_history, value_history
 from models.user import User
 

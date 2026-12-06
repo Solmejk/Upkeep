@@ -8,7 +8,7 @@ your Elo on Home (MainWindow owns the one instance).
 import html
 
 from models import game_tracker as gt
-from text_format import plural
+from core.text_format import plural
 from ui.components.tracker_popout import TrackerPopout
 from ui.theme import MUTED, elo_color
 

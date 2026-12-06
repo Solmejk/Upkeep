@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
 )
 
 from models import card_tags
-from text_format import plural
+from core.text_format import plural
 from ui import theme
 from ui.flow_layout import FlowLayout
 from ui.layout_utils import clear_layout

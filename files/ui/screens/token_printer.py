@@ -14,10 +14,10 @@ from PySide6.QtWidgets import (
     QScrollArea, QFrame, QFileDialog, QMessageBox, QSizePolicy,
 )
 
-import cache_io
-import paths
-import token_print
-from text_format import plural
+from core import cache_io
+from core import paths
+from importers import token_print
+from core.text_format import plural
 from models import token_printings
 from ui.components.section_card import add_page_header
 from ui.background import run_in_background

@@ -14,7 +14,7 @@ from PySide6.QtWidgets import QBoxLayout, QComboBox, QHBoxLayout, QLabel, QVBoxL
 
 from models import price_history
 from models.price_history import PERCENT_MIN_EUR, PERIODS
-from text_format import euro
+from core.text_format import euro
 from ui.components.image_tile import ImageTile
 from ui import theme
 

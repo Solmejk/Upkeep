@@ -8,9 +8,9 @@ from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
 )
 
-import availability
-import card_sort
-from text_format import euro
+from logic import availability
+from logic import card_sort
+from core.text_format import euro
 from ui.components.sort_button import build_sort_button
 from models.card import merge_languages
 from app import MTGApp

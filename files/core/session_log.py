@@ -25,7 +25,7 @@ import sys
 import threading
 from datetime import datetime
 
-import paths
+from core import paths
 
 LOGS_DIR = paths.LOGS_DIR
 CURRENT_LOG = LOGS_DIR / "current.log"
@@ -109,7 +109,7 @@ def start():
     Never stops the app from starting: if the folder isn't writable,
     there's just no log."""
     global _file
-    from version import VERSION
+    from core.version import VERSION
     try:
         LOGS_DIR.mkdir(parents=True, exist_ok=True)
         (paths.USER_ROOT / "crash.log").unlink(missing_ok=True)  # replaced by these logs

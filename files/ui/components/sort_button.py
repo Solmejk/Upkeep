@@ -7,7 +7,7 @@ from PySide6.QtCore import QSize
 from PySide6.QtGui import QAction, QActionGroup
 from PySide6.QtWidgets import QToolButton, QMenu
 
-from paths import ASSETS_DIR
+from core.paths import ASSETS_DIR
 from ui.icon_utils import tinted_icon
 from ui import theme
 

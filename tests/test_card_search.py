@@ -3,7 +3,7 @@ search boxes."""
 
 import pytest
 
-import card_search
+from logic import card_search
 from conftest import make_entry
 
 ELF = make_entry("Llanowar Elves", type_line="Creature — Elf Druid", colors=("G",), cmc=1,
@@ -82,6 +82,6 @@ def test_bad_queries_raise_search_error():
 
 
 def test_search_count_shows_results_and_copies():
-    from text_format import search_results
+    from core.text_format import search_results
     assert search_results(3, 7) == "3 results · 7 cards"
     assert search_results(1, 1) == "1 result · 1 card"

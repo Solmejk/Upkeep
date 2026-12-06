@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
     QScrollArea, QWidget, QDialogButtonBox,
 )
 
-from languages import DEFAULT_LANGUAGE, language_name
+from core.languages import DEFAULT_LANGUAGE, language_name
 from models.card import NONFOIL
 from ui.components.search_box import ERROR_COLOR
 

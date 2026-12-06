@@ -14,8 +14,8 @@ from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QCheckBox, QPlainTextEdit,
 )
 
-import availability
-from text_format import plural
+from logic import availability
+from core.text_format import plural
 from ui.components.overlay_modal import OverlayModal
 
 

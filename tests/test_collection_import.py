@@ -5,8 +5,8 @@ import json
 
 import pytest
 
-import collection_import
-import paths
+from importers import collection_import
+from core import paths
 
 EXPORT = '''"Count","Tradelist Count","Name","Edition","Condition","Language","Foil","Tags","Last Modified","Collector Number","Alter","Proxy","Purchase Price"
 "2","0","Sol Ring","c21","Near Mint","English","","","2025-11-25 20:28:09.820000","263","False","False","1.50"

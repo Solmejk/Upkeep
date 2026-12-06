@@ -22,7 +22,7 @@ import subprocess
 from datetime import datetime
 from pathlib import Path
 
-import scryfall
+from services import scryfall
 from models.card import FOIL
 from models.purchases import PurchaseLine
 

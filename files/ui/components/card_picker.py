@@ -14,8 +14,8 @@
 
 from PySide6.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton
 
-import availability
-import card_sort
+from logic import availability
+from logic import card_sort
 from models.card import merge_languages
 from ui.components.card_grid_view import CardGridView
 from ui.components.search_box import ERROR_COLOR, SearchBox

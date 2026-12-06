@@ -15,8 +15,8 @@ from PySide6.QtWidgets import (
     QListView, QStyledItemDelegate, QStyle, QStyleOptionViewItem,
 )
 
-import scryfall
-from text_format import search_results
+from services import scryfall
+from core.text_format import search_results
 from ui.image_loader import ImageLoader
 from ui.components.image_tile import make_placeholder, paint_tint_overlay
 from ui import theme

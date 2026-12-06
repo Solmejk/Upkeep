@@ -58,7 +58,7 @@ def main():
     if "--skip-tests" not in sys.argv:
         run(sys.executable, "-m", "pytest", "-q")
     ver = version()
-    # the .exe's own version (files/version.py) — only for this build
+    # the .exe's own version (files/core/version.py) — only for this build
     BUILD_INFO.write_text(f'VERSION = "{ver}"  # written by build.py, deleted after the build\n', encoding="utf-8")
     try:
         run(sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "Upkeep.spec")

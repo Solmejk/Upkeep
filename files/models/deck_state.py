@@ -3,8 +3,8 @@ own cached contents (clearing the deck cache doesn't forget this). Keyed
 by deck_id in a single deck_states.json file.
 """
 
-import cache_io
-from paths import DECK_STATES_PATH
+from core import cache_io
+from core.paths import DECK_STATES_PATH
 
 def _load_states() -> dict:
     """Reads the full deck_states.json file. Returns {} if it doesn't

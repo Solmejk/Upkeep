@@ -19,16 +19,16 @@ from PySide6.QtCore import Qt, QSize, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QLabel, QPushButton, QScrollArea, QToolButton
 
-import availability
-from image_cache import get_back_image_path, get_image_path
-from languages import DEFAULT_LANGUAGE, language_name
+from logic import availability
+from core.image_cache import get_back_image_path, get_image_path
+from core.languages import DEFAULT_LANGUAGE, language_name
 from models.card import Copies, as_copies
 from ui.components.image_tile import round_pixmap
 from ui.components.overlay_modal import OverlayModal
 from ui.components.value_chart import ValueChart
 from models import card_tags, price_history, token_printings
-from paths import ASSETS_DIR
-from text_format import euro
+from core.paths import ASSETS_DIR
+from core.text_format import euro
 from ui.icon_utils import tinted_icon
 from ui import theme
 from models.deck import DeckToken

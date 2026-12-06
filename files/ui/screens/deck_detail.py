@@ -11,9 +11,9 @@ from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea,
 )
 
-import availability
-import deck_stats
-from text_format import euro, plural, search_results
+from logic import availability
+from logic import deck_stats
+from core.text_format import euro, plural, search_results
 from models import deck_languages
 from models import token_printings
 from ui.components.section_card import back_button

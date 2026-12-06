@@ -12,8 +12,8 @@ and never keeps the app from closing.
 import queue
 import threading
 
-import scryfall
-from image_cache import get_image_path
+from services import scryfall
+from core.image_cache import get_image_path
 
 
 def app_images(decks, collection_entries) -> list[tuple[str, str]]:

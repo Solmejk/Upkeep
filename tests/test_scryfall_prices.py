@@ -6,8 +6,8 @@ from datetime import date
 
 import pytest
 
-import paths
-import scryfall_prices
+from core import paths
+from services import scryfall_prices
 
 TODAY = date.today().isoformat()
 
@@ -39,7 +39,7 @@ def entries(*ids):
 
 
 def save(fetched, ids):
-    import cache_io
+    from core import cache_io
     cache_io.write_json(paths.COLLECTION_PRICES_PATH,
                         {"fetched": fetched, "prices": {i: {"eur": 0.5} for i in ids}})
 
@@ -119,7 +119,7 @@ def test_a_new_scryfall_update_is_fetched_even_the_same_day(prices_file, asked):
 
 
 def test_a_stalled_scryfall_is_not_fetched_again_on_a_new_day(prices_file, asked):
-    import cache_io
+    from core import cache_io
     cache_io.write_json(paths.COLLECTION_PRICES_PATH,
                         {"fetched": "2000-01-01", "scryfall_updated": MON, "prices": {"a": {"eur": 0.5}}})
     assert not scryfall_prices.needs_daily_refresh(MON)  # an earlier day, but the same prices
@@ -154,7 +154,7 @@ def test_a_cut_short_fetch_resumes_only_for_the_same_scryfall_prices(prices_file
 
 
 def test_daily_prices_only_logs_and_fetches_when_scryfall_has_new_prices(prices_file, asked, monkeypatch):
-    import sync
+    from services import sync
 
     class FakeUser:
         username = "tester"
