@@ -18,6 +18,7 @@ anything it can't parse, so the UI can show it next to the search box.
 import re
 from functools import cached_property
 
+import printing
 from card_fields import front_type
 from languages import language_name
 from models import artist_proofs, card_tags
@@ -157,8 +158,7 @@ class _CardView:
 
     @cached_property
     def is_foil(self) -> bool:
-        finish = str(self.entry.get("finish", "")).lower()
-        return bool(self.entry.get("isFoil")) or finish in ("foil", "etched")
+        return printing.is_foil(self.entry)
 
     def price(self, currency: str):
         """Price in `currency` (usd/eur/tix) — the foil price for foil
@@ -563,7 +563,7 @@ def _is_check(what: str, context: dict):
     checks = {
         "foil": lambda v: v.is_foil,
         "nonfoil": lambda v: not v.is_foil,
-        "etched": lambda v: str(v.entry.get("finish", "")).lower() == "etched",
+        "etched": lambda v: printing.finish_of(v.entry) == printing.ETCHED,
         # special copies — ticked in Settings → Custom card images (per
         # printing); altered also counts Moxfield's own "altered" mark
         "proof": lambda v: "proof" in v.custom_flags,

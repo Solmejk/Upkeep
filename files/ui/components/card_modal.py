@@ -10,6 +10,7 @@ from PySide6.QtCore import Qt, QSize, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QLabel, QPushButton, QScrollArea, QToolButton
 
+import printing
 import scryfall
 from image_cache import get_image_path
 from languages import DEFAULT_LANGUAGE, deck_card_language, language_name
@@ -18,6 +19,7 @@ from ui.components.overlay_modal import OverlayModal
 from ui.components.value_chart import ValueChart
 from models import card_tags, price_history, token_printings
 from paths import ASSETS_DIR
+from text_format import euro
 from ui.icon_utils import tinted_icon
 from ui import theme
 
@@ -204,7 +206,7 @@ class CardModal(OverlayModal):
         set_code = card.get("set", "").upper()
         cn = card.get("cn", "")
         price = card.get("price", 0)
-        self._meta_label.setText(f"{set_code} · #{cn} · €{price:.2f}")
+        self._meta_label.setText(f"{set_code} · #{cn} · {euro(price)}")
         # the copy's language if the payload says (collection
         # cards), else the printing's — Moxfield decks don't record it
         languages = card.get("languages")
@@ -217,8 +219,7 @@ class CardModal(OverlayModal):
         self._token_printing_btn.setVisible(bool(card.get("uid")))  # deck tokens carry a uid
         self._show_tags()
 
-        foil = bool(card.get("isFoil")) or str(card.get("finish", "")).lower() in ("foil", "etched")
-        history = price_history.series(card["scryfall_id"], foil) if card.get("scryfall_id") else []
+        history = price_history.series(card["scryfall_id"], printing.is_foil(card)) if card.get("scryfall_id") else []
         self._price_chart.setHistory(history)
         self._price_chart.setVisible(bool(history))
 

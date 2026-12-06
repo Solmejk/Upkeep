@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 
 import availability
 import deck_stats
-from card_fields import plural
+from text_format import euro, plural, search_results
 from models import deck_languages
 from models import token_printings
 from ui.components.section_card import back_button
@@ -157,7 +157,7 @@ class DeckDetailScreen(QWidget):
         self._search_predicate = None
         self._page.verticalScrollBar().setValue(0)  # a new deck starts at the top (header showing)
         self.title_label.setText(deck.name)
-        self.value_label.setText(f"€{deck.value:.2f}")
+        self.value_label.setText(euro(deck.value))
         self._avg_mv_label.setText(average_text(deck.cards))
         commander_names = {c["name"] for c in deck.commanders}
         self._stats_row.set_cards(deck.cards, deck_stats.commander_identity(deck.cards, commander_names))
@@ -185,9 +185,8 @@ class DeckDetailScreen(QWidget):
 
     def _cards_with_languages(self) -> list:
         """The deck's cards as shown (tiles, card popup, search), each with
-        the language of the copies it uses: the confirmed answer for
-        Moxfield decks (see models.deck_languages), the stored language for
-        (older) local decks. A card using copies in several languages gets
+        the language of the copies it uses: the confirmed answer (see
+        models.deck_languages). A card using copies in several languages gets
         "languages" {code: copies} instead (the popup shows the breakdown)."""
         cards = []
         for card in self.deck.cards:
@@ -272,8 +271,7 @@ class DeckDetailScreen(QWidget):
         cards = self._display_cards
         if self._search_predicate is not None:
             cards = [c for c in cards if self._search_predicate(c)]
-            total = sum(c["quantity"] for c in cards)
-            self._search.set_result_text(plural(total, "card"))
+            self._search.set_result_text(search_results(len(cards), sum(c["quantity"] for c in cards)))
         commander_names = {c["name"] for c in self.deck.commanders}
         rebuild_card_sections(
             self._sections_layout,

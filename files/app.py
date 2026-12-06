@@ -17,19 +17,18 @@ class MTGApp:
         if username:
             self.load(username)
 
-    def load(self, username, force=False):
+    def load(self, username):
         """Replaces the current user with a freshly constructed one for
-        `username` and loads their data. force: False reads from the
-        local cache only (fast, offline-friendly); True re-fetches
-        everything from Moxfield. Used for both the initial app launch
-        (force=False) and the "Refresh from Moxfield" action (force=True)."""
+        `username`, loaded from the local cache only (fast, works offline):
+        at startup, and to show what a refresh just saved. Fetching from
+        Moxfield is sync.py's job."""
         self._user = User(username)
-        self._user.load(force=force)
+        self._user.load()
 
     def set_user(self, user: User):
         """Swaps in an already-loaded User object directly, bypassing
         load(). Used by the login flow, which builds and force-loads a
-        User off to the side first (see MainWindow._fetch_user) so a
+        User off to the side first (see sync.login) so a
         failed login can't clobber a working session."""
         self._user = user
 

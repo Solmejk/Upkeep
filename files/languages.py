@@ -3,8 +3,8 @@ names for the language codes (Scryfall / Moxfield codes).
 
 Only the collection records the language of each copy (entry
 "language": {"code", "name"}). Moxfield deck data has no language — those
-cards count as English (their printing's "lang"). Deck files that store
-a card's "language" (decks built in the old Deck Maker) use that.
+cards count as their printing's "lang" (English for almost every card);
+which copies a deck really uses is confirmed per deck (models.deck_languages).
 """
 
 DEFAULT_LANGUAGE = "en"
@@ -30,9 +30,10 @@ def entry_language(entry: dict) -> str:
 
 
 def deck_card_language(card: dict) -> str:
-    """Language code of a saved deck's card (models.deck.Deck.cards):
-    stored in the deck file if any, else the printing's "lang" (Moxfield
-    decks don't record it), else English."""
+    """Language code of a saved deck's card (models.deck.Deck.cards): the
+    printing's "lang" (Moxfield decks don't record the copy's language),
+    else English. (A "language" stored on the card wins — only deck files
+    from the old Deck Maker have one.)"""
     if card.get("language"):
         return str(card["language"]).lower()
     return str((card.get("card") or {}).get("lang") or DEFAULT_LANGUAGE).lower()

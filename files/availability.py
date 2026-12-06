@@ -5,6 +5,7 @@ up elsewhere, and how many are actually free to use."""
 import scryfall
 from languages import entry_language
 from models import deck_languages
+from models.deck import Deck
 from printing import deck_card_printing_key, printing_key
 
 FREE = "free"
@@ -166,3 +167,27 @@ def check_availability(app, checked_cards: list[dict]) -> list[dict]:
             "cheapest_set": cheapest_set,
         })
     return results
+
+
+def check_deck(app, deck_id: str, refetch: bool = True):
+    """Loads the Moxfield deck `deck_id` and checks it (check_availability).
+    refetch: always fetch it fresh from Moxfield (a deck just pasted in);
+    False uses the cached copy when there is one (re-checking a saved deck).
+    Returns the Deck and its results. Raises if the fetch fails."""
+    deck = Deck(deck_id, "")
+    if refetch:
+        deck.load(force=True)
+    else:
+        deck.ensure_loaded()
+    return deck, check_availability(app, deck.cards)
+
+
+def summarize(results: list[dict]) -> dict:
+    """A check's results rolled up: how many cards are FREE / USED /
+    UNOWNED, and what the missing copies cost ("missing_cost")."""
+    return {
+        "free": sum(1 for r in results if r["status"] == FREE),
+        "used": sum(1 for r in results if r["status"] == USED),
+        "unowned": sum(1 for r in results if r["status"] == UNOWNED),
+        "missing_cost": sum(r["missing_cost"] for r in results),
+    }

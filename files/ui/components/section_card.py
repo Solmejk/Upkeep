@@ -3,9 +3,10 @@
     SectionCard  — a titled card (title, description, optional content,
                    right-aligned buttons), as on Settings and Other Apps.
     back_button  — the "← Back" button at the top of every sub-page.
+    add_page_header — that button and the page's title, at a sub-page's top.
 """
 
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout
+from PySide6.QtWidgets import QBoxLayout, QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout
 
 SECTION_WIDTH = 480
 
@@ -16,6 +17,25 @@ def back_button(on_click) -> QPushButton:
     button.setObjectName("backButton")
     button.clicked.connect(on_click)
     return button
+
+
+def add_page_header(layout: QBoxLayout, title: str, on_back) -> QHBoxLayout:
+    """Adds a sub-page's top to `layout`: "← Back" (calling on_back) on its
+    own row, then the title. Returns the title's row, for buttons that go
+    next to the title (the title is first, then a stretch: add_widget
+    appends at the far right)."""
+    back_row = QHBoxLayout()
+    back_row.addWidget(back_button(on_back))
+    back_row.addStretch()
+    layout.addLayout(back_row)
+
+    title_row = QHBoxLayout()
+    heading = QLabel(title)
+    heading.setObjectName("screenTitle")
+    title_row.addWidget(heading)
+    title_row.addStretch()
+    layout.addLayout(title_row)
+    return title_row
 
 
 class SectionCard(QFrame):

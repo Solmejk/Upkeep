@@ -12,6 +12,7 @@ from datetime import date
 from PySide6.QtCore import Qt, QPointF, QRectF
 from PySide6.QtGui import QPainter, QColor, QPen, QPainterPath, QFontMetrics
 from PySide6.QtWidgets import QWidget
+from text_format import euro, plural
 from ui import theme
 
 LINE_COLOR = QColor(theme.ACCENT)   # app accent
@@ -35,10 +36,6 @@ def _nice_step(span: float, ticks: int = 4) -> float:
         if raw <= m * magnitude:
             return m * magnitude
     return 10 * magnitude
-
-
-def _euro(value: float, decimals: int = 0) -> str:
-    return f"€{value:,.{decimals}f}"
 
 
 class ValueChart(QWidget):
@@ -142,7 +139,7 @@ class ValueChart(QWidget):
         painter.setPen(TEXT_MUTED)
         title = self._title
         if self._points:
-            title += f" · {plural_points(len(self._points))}"
+            title += f" · {plural(len(self._points), 'point')}"
         painter.drawText(QRectF(PAD_LEFT, 4, self.width() - PAD_LEFT, 20),
                          Qt.AlignLeft | Qt.AlignVCenter, title)
 
@@ -225,7 +222,7 @@ class ValueChart(QWidget):
 
     def _fmt(self, value: float, decimals: int) -> str:
         """€ amounts, or plain whole numbers (Elo)."""
-        return _euro(value, decimals) if self._money else f"{value:,.0f}"
+        return euro(value, decimals) if self._money else f"{value:,.0f}"
 
     # --------------------------------------------------------------- hover
     def mouseMoveEvent(self, event):
@@ -245,6 +242,3 @@ class ValueChart(QWidget):
             self._hover = None
             self.update()
 
-
-def plural_points(n: int) -> str:
-    return f"{n} point" if n == 1 else f"{n} points"

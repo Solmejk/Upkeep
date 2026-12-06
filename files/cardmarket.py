@@ -85,7 +85,7 @@ def extract_text(pdf: Path) -> str:
         return "\n".join(p.extract_text(x_tolerance=1) or "" for p in doc.pages)
 
 
-def _euro(text: str) -> float:
+def _parse_euro(text: str) -> float:
     """"1.234,56" -> 1234.56"""
     return float(text.replace(".", "").replace(",", "."))
 
@@ -129,7 +129,7 @@ def parse_purchase(text: str) -> dict:
             "cm_language": d["lang"],
             "rarity": RARITY.get(d["rarity"], ""),
             "foil": d["rest"].strip().lower().startswith("foil"),
-            "price": _euro(d["price"]),
+            "price": _parse_euro(d["price"]),
         })
 
     date = None
@@ -141,7 +141,7 @@ def parse_purchase(text: str) -> dict:
 
     def money(label):
         raw = _header_value(text, rf"^{label}\s+([\d.,]+)\s*EUR")
-        return _euro(raw) if raw else None
+        return _parse_euro(raw) if raw else None
 
     return {
         "order_id": _header_value(text, r"Purchase\s*#\s*(\d+)"),
@@ -182,56 +182,6 @@ def _names_match(cm_name: str, card: dict) -> bool:
     want = _norm(cm_name)
     names = [card.get("name", "")] + [f.get("name", "") for f in card.get("card_faces") or []]
     return want in {_norm(n) for n in names} or want == _norm(card.get("name", "").split("//")[0])
-
-
-def _price(value):
-    return float(value) if value not in (None, "") else None
-
-
-def moxfield_card(sc: dict) -> dict:
-    """Scryfall card object -> the "card" part of a Moxfield collection
-    entry (the fields the app reads)."""
-    faces = [
-        {k: f.get(k) for k in ("name", "mana_cost", "type_line", "oracle_text", "colors",
-                               "power", "toughness") if k in f}
-        for f in sc.get("card_faces") or []
-    ]
-    colors = sc.get("colors")
-    if colors is None:  # double-faced: colors live on the faces
-        colors = sorted({c for f in faces for c in f.get("colors") or []})
-    prices = sc.get("prices") or {}
-    return {
-        "scryfall_id": sc.get("id", ""),
-        "set": sc.get("set", ""),
-        "set_name": sc.get("set_name", ""),
-        "name": sc.get("name", ""),
-        "cn": sc.get("collector_number", ""),
-        "layout": sc.get("layout", ""),
-        "cmc": sc.get("cmc", 0.0),
-        "type_line": sc.get("type_line", ""),
-        "oracle_text": sc.get("oracle_text", ""),
-        "mana_cost": sc.get("mana_cost", ""),
-        "power": sc.get("power"),
-        "toughness": sc.get("toughness"),
-        "colors": colors,
-        "color_identity": sc.get("color_identity", []),
-        "legalities": sc.get("legalities", {}),
-        "frame": sc.get("frame", ""),
-        "frame_effects": sc.get("frame_effects", []),
-        "reserved": sc.get("reserved", False),
-        "digital": sc.get("digital", False),
-        "foil": sc.get("foil", False),
-        "nonfoil": sc.get("nonfoil", False),
-        "rarity": sc.get("rarity", ""),
-        "border_color": sc.get("border_color", ""),
-        "lang": sc.get("lang", "en"),
-        "reprint": sc.get("reprint", False),
-        "prices": {k: _price(prices.get(k)) for k in ("eur", "eur_foil", "usd", "usd_foil", "tix")},
-        "card_faces": faces,
-        "artist": sc.get("artist", ""),
-        "promo_types": sc.get("promo_types", []),
-        "released_at": sc.get("released_at", ""),
-    }
 
 
 def _cheapest_first(query: str) -> list:
@@ -326,7 +276,7 @@ def resolve_entries(lines: list) -> list:
     entries = []
     for i, (line, sc) in enumerate(zip(lines, _lookup(lines))):
         if sc:
-            card = moxfield_card(sc)
+            card = scryfall.as_collection_card(sc)
         else:
             s, n = cardmarket_set_and_number(line["cm_set"], line["number"])
             card = {"name": line["name"], "set": s or line["cm_set"].lower(), "cn": n,

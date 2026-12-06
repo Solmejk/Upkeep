@@ -75,12 +75,11 @@ class User:
         self._collection_id = data.get("collectionPublicId", "-1")
 
     def load_decks(self, force=False):
-        """Loads the list of this user's decks as Deck stubs (id + name
-        only — each deck's cards/format load separately, on demand, via
-        Deck.load()): their Moxfield decks. (Decks built in the Deck
-        Maker now belong to the separate Upkeep Builder.) force: False reads the
-        cached decks_<username>.json if present; True fetches the
-        Moxfield deck list from its search API and overwrites the cache."""
+        """Loads the list of this user's Moxfield decks as Deck stubs (id +
+        name only — each deck's cards/format load separately, on demand,
+        via Deck.load()). force: False reads the cached
+        decks_<username>.json if present; True fetches the deck list from
+        Moxfield's search API and overwrites the cache."""
         path = paths.decks_list_cache_path(self._username)
 
         if not force:

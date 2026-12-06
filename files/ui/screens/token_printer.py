@@ -18,12 +18,13 @@ import cache_io
 import paths
 import scryfall
 import token_print
-from card_fields import plural
+from text_format import plural
 from models import token_printings
-from ui.components.section_card import back_button
+from ui.components.section_card import add_page_header
 from ui.background import run_in_background
 from ui.components.image_tile import ImageTile
 from ui.components.token_sheet_preview import TokenSheetPreview
+from ui.layout_utils import clear_layout
 
 DEFAULT_COPIES = 2
 THUMB_W, THUMB_H = 100, 140
@@ -44,15 +45,7 @@ class TokenPrinterScreen(QWidget):
         outer.setContentsMargins(40, 30, 40, 30)
         outer.setSpacing(14)
 
-        top_bar = QHBoxLayout()
-        back_btn = back_button(self.back_requested.emit)
-        top_bar.addWidget(back_btn)
-        top_bar.addStretch()
-        outer.addLayout(top_bar)
-
-        title = QLabel("Token Printer")
-        title.setObjectName("screenTitle")
-        outer.addWidget(title)
+        add_page_header(outer, "Token Printer", self.back_requested.emit)
 
         description = QLabel(
             "Pick a deck and how many of each token to print. The document has the tokens at real "
@@ -158,10 +151,7 @@ class TokenPrinterScreen(QWidget):
 
     def _on_deck_changed(self, index: int):
         """Lists the chosen deck's tokens with a copies box each."""
-        while self._list_layout.count():
-            item = self._list_layout.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
+        clear_layout(self._list_layout)
         self._rows = []
 
         deck = self._decks[index - 1] if 0 < index <= len(self._decks) else None

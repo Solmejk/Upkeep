@@ -12,7 +12,27 @@ and never keeps the app from closing.
 import queue
 import threading
 
+import scryfall
 from image_cache import get_image_path
+
+
+def app_images(decks, collection_entries) -> list[tuple[str, str]]:
+    """(url, cache_name) of every image the app shows for these decks and
+    collection entries — decks first, since they're fewer: each commander's
+    art, then the deck cards, then the collection. Each image once."""
+    items = {}  # cache_name -> url (a dict dedupes and keeps the order)
+    for deck in decks:
+        if deck.commander_art():
+            url, name = deck.commander_art()
+            items.setdefault(name, url)
+        for card in deck.cards:
+            if card.get("image_url"):
+                items.setdefault(scryfall.card_image_cache_name(card), card["image_url"])
+    for entry in collection_entries:
+        url = scryfall.image_url(entry["card"].get("scryfall_id", ""))
+        if url:
+            items.setdefault(scryfall.card_image_cache_name(entry["card"]), url)
+    return [(url, name) for name, url in items.items()]
 
 
 class ImagePrefetcher:

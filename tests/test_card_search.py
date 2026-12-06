@@ -79,3 +79,9 @@ def test_bad_queries_raise_search_error():
     for query in ("(t:creature", "t:creature)", "mv<=abc"):
         with pytest.raises(card_search.SearchError):
             card_search.compile_query(query)
+
+
+def test_search_count_shows_results_and_copies():
+    from text_format import search_results
+    assert search_results(3, 7) == "3 results · 7 cards"
+    assert search_results(1, 1) == "1 result · 1 card"

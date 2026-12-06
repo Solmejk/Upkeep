@@ -33,9 +33,9 @@ from ui.update_flow import UpdateFlow
 import clear_cache
 import paths
 import progress
-import scryfall
 import session
 import sync
+import image_prefetch
 from image_prefetch import ImagePrefetcher
 
 
@@ -200,13 +200,10 @@ class MainWindow(QMainWindow):
         """Slot for DecksScreen.deck_selected: ensures `deck`'s contents
         are loaded (cache-only first, then a forced fetch if the cache
         was empty/cleared) and switches to the detail screen."""
-        if not deck.cards:        # ← not loaded yet
-            deck.load()
-            if not deck.cards:     # cache missing (e.g. cache was cleared) — fetch it
-                try:
-                    deck.load(force=True)
-                except Exception as e:
-                    QMessageBox.warning(self, "Load failed", str(e))
+        try:
+            deck.ensure_loaded()
+        except Exception as e:
+            QMessageBox.warning(self, "Load failed", str(e))
         self.deck_detail_screen.show_deck(deck)
         self.stack.setCurrentWidget(self.deck_detail_screen)
 
@@ -344,28 +341,16 @@ class MainWindow(QMainWindow):
         self._pending_login_username = username
         self.sidebar.set_login_pending(True)
         run_in_background(
-            lambda: self._fetch_user(username),
+            lambda: sync.login(username),
             self._bg_tasks,
             on_finished=self._on_login_finished,
             on_failed=self._on_login_failed,
         )
 
-    @staticmethod
-    def _fetch_user(username: str) -> User:
-        """Background-task body for login: builds and force-loads a new
-        User for `username`. Runs off to the side rather than mutating
-        self.app directly — if the fetch fails partway (bad username,
-        network hiccup), a working prior session must not be clobbered
-        with a half-loaded empty one. Raises on failure (caught by
-        run_in_background, routed to _on_login_failed)."""
-        user = User(username)
-        sync.refresh_all(user, "Login")
-        return user
-
     def _on_login_finished(self, user: User):
         """Background-task callback for a successful login: commits the
         fetched user, persists the session, and rebuilds the data
-        screens. user: the fully-loaded User from _fetch_user."""
+        screens. user: the fully-loaded User from sync.login."""
         self._login_in_progress = False
         self.app.set_user(user)
         session.save_username(self._pending_login_username)
@@ -387,14 +372,7 @@ class MainWindow(QMainWindow):
         "images". Clearing "profile" also logs the user out — see the
         comment below for why that's necessary."""
         for target in targets:
-            if target == "collection":
-                clear_cache.clear_collection()
-            elif target == "decks":
-                clear_cache.clear_decks()
-            elif target == "profile":
-                clear_cache.clear_profile()
-            elif target == "images":
-                clear_cache.clear_images()
+            clear_cache.clear(target)
 
         if "profile" in targets:
             # The username itself lives in session.py, independent of the
@@ -456,13 +434,10 @@ class MainWindow(QMainWindow):
         cache is missing (e.g. cleared) or in an older format (see
         Deck.outdated). One deck failing to fetch doesn't stop the rest."""
         for deck in self.app.decks:
-            if not deck.cards:
-                deck.load()
-            if not deck.cards or deck.outdated:  # missing/outdated cache — fetch it
-                try:
-                    deck.load(force=True)
-                except Exception:
-                    pass  # one deck failing to fetch shouldn't block the rest
+            try:
+                deck.ensure_loaded(refetch_outdated=True)
+            except Exception:
+                pass  # one deck failing to fetch shouldn't block the rest
 
     def _on_decks_loaded(self, _result):
         """Background-task callback: refreshes the Decks screen's grid
@@ -478,15 +453,4 @@ class MainWindow(QMainWindow):
         first, since they're fewer. Runs once deck contents are loaded:
         after startup and after every refresh/login/cache-clear rebuild
         (each restart cancels the previous run)."""
-        items = {}  # cache_name -> url (dict dedupes, keeps order)
-        for deck in self.app.decks:
-            if deck.commanders and deck.commanders[0].get("image_url"):
-                items.setdefault(scryfall.card_image_cache_name(deck.commanders[0]), deck.commanders[0]["image_url"])
-            for card in deck.cards:
-                if card.get("image_url"):
-                    items.setdefault(scryfall.card_image_cache_name(card), card["image_url"])
-        for entry in self.app.collection.cards:
-            url = scryfall.image_url(entry["card"].get("scryfall_id", ""))
-            if url:
-                items.setdefault(scryfall.card_image_cache_name(entry["card"]), url)
-        self._image_prefetcher.start((url, name) for name, url in items.items())
+        self._image_prefetcher.start(image_prefetch.app_images(self.app.decks, self.app.collection.cards))

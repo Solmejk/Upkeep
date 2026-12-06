@@ -182,6 +182,12 @@ def cheapest_prices_eur(card_names: list[str]) -> dict[str, dict | None]:
 
 COLLECTION_URL = "https://api.scryfall.com/cards/collection"
 COLLECTION_BATCH = 75  # Scryfall's max identifiers per /cards/collection request
+# /cards/collection looks up 75 cards per request, so it's heavy for Scryfall.
+# At the general 2/s pace Scryfall sometimes answered a 429 with a 60 s
+# penalty about 20 requests in. So these go out at most 1 per second, on top
+# of the shared limiter (other Scryfall requests keep their 2/s).
+COLLECTION_INTERVAL = 1.0
+_collection_limiter = RateLimiter(interval=COLLECTION_INTERVAL)
 
 
 def cards_collection(identifiers: list[dict], on_batch=None) -> list[dict]:
@@ -198,6 +204,7 @@ def cards_collection(identifiers: list[dict], on_batch=None) -> list[dict]:
     found = []
     for i in range(0, len(identifiers), COLLECTION_BATCH):
         batch = identifiers[i:i + COLLECTION_BATCH]
+        _collection_limiter.wait()
         response = _send("POST", COLLECTION_URL, json={"identifiers": batch}, timeout=30)
         response.raise_for_status()
         cards = response.json().get("data", [])
@@ -234,3 +241,55 @@ def all_paper_printings(scryfall_id: str) -> list[dict]:
         return []
     return search(f"oracleid:{oracle_id} -is:digital", unique="prints", include_extras=True,
                   order="released", direction="desc")
+
+
+def parse_price(value) -> float | None:
+    """A Scryfall price ("1.23", or None / "" when there's none) as a number."""
+    return float(value) if value not in (None, "") else None
+
+
+def as_collection_card(sc: dict) -> dict:
+    """A Scryfall card object in the shape of a Moxfield collection entry's
+    "card" (the fields the app reads) — for collections and purchases
+    built from Scryfall lookups (CSV import, Cardmarket purchases)."""
+    faces = [
+        {k: f.get(k) for k in ("name", "mana_cost", "type_line", "oracle_text", "colors",
+                               "power", "toughness") if k in f}
+        for f in sc.get("card_faces") or []
+    ]
+    colors = sc.get("colors")
+    if colors is None:  # double-faced: colors live on the faces
+        colors = sorted({c for f in faces for c in f.get("colors") or []})
+    prices = sc.get("prices") or {}
+    return {
+        "scryfall_id": sc.get("id", ""),
+        "set": sc.get("set", ""),
+        "set_name": sc.get("set_name", ""),
+        "name": sc.get("name", ""),
+        "cn": sc.get("collector_number", ""),
+        "layout": sc.get("layout", ""),
+        "cmc": sc.get("cmc", 0.0),
+        "type_line": sc.get("type_line", ""),
+        "oracle_text": sc.get("oracle_text", ""),
+        "mana_cost": sc.get("mana_cost", ""),
+        "power": sc.get("power"),
+        "toughness": sc.get("toughness"),
+        "colors": colors,
+        "color_identity": sc.get("color_identity", []),
+        "legalities": sc.get("legalities", {}),
+        "frame": sc.get("frame", ""),
+        "frame_effects": sc.get("frame_effects", []),
+        "reserved": sc.get("reserved", False),
+        "digital": sc.get("digital", False),
+        "foil": sc.get("foil", False),
+        "nonfoil": sc.get("nonfoil", False),
+        "rarity": sc.get("rarity", ""),
+        "border_color": sc.get("border_color", ""),
+        "lang": sc.get("lang", "en"),
+        "reprint": sc.get("reprint", False),
+        "prices": {k: parse_price(prices.get(k)) for k in ("eur", "eur_foil", "usd", "usd_foil", "tix")},
+        "card_faces": faces,
+        "artist": sc.get("artist", ""),
+        "promo_types": sc.get("promo_types", []),
+        "released_at": sc.get("released_at", ""),
+    }

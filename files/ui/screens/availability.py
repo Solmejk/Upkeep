@@ -16,14 +16,15 @@ import availability
 import moxfield
 from app import MTGApp
 from models import saved_availability_decks
-from models.deck import Deck
 from paths import ASSETS_DIR
+from text_format import euro
 from ui.components.section_card import back_button
 from ui.background import run_in_background
 from ui.components.card_section import rebuild_card_sections, quantity_caption
 from ui.components.clickable_label import ClickableLabel
 from ui.components.sort_button import build_sort_button
 from ui.icon_utils import tinted_icon, tinted_pixmap
+from ui.layout_utils import clear_layout
 from ui import theme
 
 ICON_SIZE = QSize(16, 16)
@@ -154,7 +155,7 @@ class _SavedDeckRow(QWidget):
         name_label.setStyleSheet("color: #e8e8e8; font-weight: 500;")
         layout.addWidget(name_label, 1)
 
-        price_label = QLabel(f"Missing cards ≈ €{summary.get('missing_cost', 0):,.2f}")
+        price_label = QLabel(f"Missing cards ≈ {euro(summary.get('missing_cost', 0))}")
         price_label.setStyleSheet("color: #bbbbbb;")
         layout.addWidget(price_label)
 
@@ -407,15 +408,10 @@ class AvailabilityScreen(QWidget):
         )
 
     def _fetch_and_check(self, deck_id: str):
-        """Background-task body: force-fetches the deck at `deck_id` and
-        runs check_availability against the current collection/decks.
-        Returns (deck_name, commander_names, results) for
-        _on_check_finished."""
-        deck = Deck(deck_id, "")
-        deck.load(force=True)
-        results = availability.check_availability(self.app, deck.cards)
-        commander_names = {c["name"] for c in deck.commanders}
-        return deck.name, commander_names, results
+        """Background-task body: fetches the deck fresh and checks it.
+        Returns (deck_name, commander_names, results) for _on_check_finished."""
+        deck, results = availability.check_deck(self.app, deck_id)
+        return deck.name, {c["name"] for c in deck.commanders}, results
 
     def _on_check_finished(self, result):
         """Background-task callback for a successful check: caches the
@@ -480,31 +476,16 @@ class AvailabilityScreen(QWidget):
                 self._last_deck_id,
                 self._last_deck_name or self._last_deck_id,
                 self._last_url,
-                self._summary_stats(self._last_results),
+                availability.summarize(self._last_results),
             )
         self._refresh_save_icon()
         self._refresh_saved_row()
-
-    @staticmethod
-    def _summary_stats(results: list[dict]) -> dict:
-        """Rolls up a full (unfiltered) results list into the counts/cost
-        shown on the status line and on a saved-deck row."""
-        return {
-            "free": sum(1 for r in results if r["status"] == availability.FREE),
-            "used": sum(1 for r in results if r["status"] == availability.USED),
-            "unowned": sum(1 for r in results if r["status"] == availability.UNOWNED),
-            "missing_cost": sum(r["missing_cost"] for r in results),
-        }
 
     def _refresh_saved_row(self):
         """Rebuilds the saved-deck rows from disk. Only visible on the
         blank check screen (no deck currently displayed) and when there's
         at least one saved deck."""
-        while self._saved_layout.count():
-            item = self._saved_layout.takeAt(0)
-            widget = item.widget()
-            if widget is not None:
-                widget.deleteLater()
+        clear_layout(self._saved_layout)
 
         saved = saved_availability_decks.get_saved()
         for entry in saved:
@@ -547,19 +528,11 @@ class AvailabilityScreen(QWidget):
         )
 
     def _recheck_saved_deck(self, deck_id: str, name: str, url: str):
-        """Background-task body: loads the deck from its local cache
-        (force=False) and re-runs check_availability against the current
-        collection. If the deck's cache was cleared since it was saved,
-        load(force=False) silently leaves it empty (no cards, no error) —
-        so fall back to a real fetch in that case rather than reporting
-        zero cards everywhere. Returns (deck_id, name, url, summary) for
-        _on_saved_reload_finished."""
-        deck = Deck(deck_id, "")
-        deck.load()
-        if not deck.cards:
-            deck.load(force=True)
-        results = availability.check_availability(self.app, deck.cards)
-        return deck_id, deck.name or name, url, self._summary_stats(results)
+        """Background-task body: re-checks a saved deck against the current
+        collection, from its cached copy (fetched if the cache was cleared).
+        Returns (deck_id, name, url, summary) for _on_saved_reload_finished."""
+        deck, results = availability.check_deck(self.app, deck_id, refetch=False)
+        return deck_id, deck.name or name, url, availability.summarize(results)
 
     def _on_saved_reload_finished(self, result):
         """Background-task callback for a successful reload: persists the
@@ -612,10 +585,10 @@ class AvailabilityScreen(QWidget):
         # Counts/cost always reflect the full check, not just what's shown
         # after filtering — "how much would it cost to finish this deck"
         # shouldn't change just because you hid the free cards.
-        stats = self._summary_stats(self._last_results or [])
+        stats = availability.summarize(self._last_results or [])
         self._status_label.setText(
             f"{deck_name} — {stats['free']} free · {stats['used']} used elsewhere · "
-            f"{stats['unowned']} not owned  ·  missing cards cost ≈ €{stats['missing_cost']:,.2f}"
+            f"{stats['unowned']} not owned  ·  missing cards cost ≈ {euro(stats['missing_cost'])}"
         )
 
         rebuild_card_sections(
@@ -635,7 +608,7 @@ class AvailabilityScreen(QWidget):
         need buying)."""
         caption = quantity_caption(card)
         if card["missing_cost"] > 0:
-            caption += f" (€{card['missing_cost']:,.2f})"
+            caption += f" ({euro(card['missing_cost'])})"
         return caption
 
     def _sorted_cards(self, cards: list[dict]) -> list[dict]:

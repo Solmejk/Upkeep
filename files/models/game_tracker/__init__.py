@@ -7,7 +7,7 @@
                attached (and if that username is already a player, the two
                are merged into one). The guest's name becomes the nickname.
     DeckRef  — the deck a player used in one game: a name plus where it
-               came from — one of your decks (Moxfield / local), one of a
+               came from — one of your Moxfield decks (or, in older games, a local one), one of a
                Moxfield player's public decks, or a typed-in name.
     Seat     — one player + the deck they played in a game, and whose deck
                it is: their own, or one borrowed from another player
@@ -38,14 +38,14 @@ import moxfield
 from .data import (
     DECK_CUSTOM, DECK_LOCAL, DECK_MOXFIELD, ELO_K, ELO_START, FILE_VERSION, GUEST, MAX_PLAYERS,
     MIN_PLAYERS, MOXFIELD, DeckRef, DeckStats, Game, GameTrackerError, Player, PlayerStats, Seat,
-    plural_players,
 )
+from .stats import nemesis, prey
 from .store import GameTracker
 
 __all__ = [
     "DECK_CUSTOM", "DECK_LOCAL", "DECK_MOXFIELD", "ELO_K", "ELO_START", "FILE_VERSION", "GUEST",
     "MAX_PLAYERS", "MIN_PLAYERS", "MOXFIELD", "DeckRef", "DeckStats", "Game", "GameTracker",
-    "GameTrackerError", "Player", "PlayerStats", "Seat", "fetch_moxfield_decks", "plural_players",
+    "GameTrackerError", "Player", "PlayerStats", "Seat", "fetch_moxfield_decks", "nemesis", "prey",
 ]
 
 

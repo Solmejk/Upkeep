@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
 )
 
 from languages import DEFAULT_LANGUAGE, language_name
+from printing import NONFOIL, finish_of
 from ui.components.search_box import ERROR_COLOR
 
 
@@ -47,8 +48,8 @@ class LanguageCheckDialog(QDialog):
         grid.setVerticalSpacing(10)
         for row, conflict in enumerate(conflicts):
             card, owned = conflict["card"], conflict["owned"]
-            finish = str(card.get("finish") or "").lower()
-            finish_text = "etched" if finish == "etched" else "foil" if card.get("isFoil") or finish == "foil" else ""
+            finish = finish_of(card)
+            finish_text = "" if finish == NONFOIL else finish
             name = QLabel(f"{card['quantity']}x {card['name']}")
             name.setObjectName("settingsLabel")
             details = QLabel(

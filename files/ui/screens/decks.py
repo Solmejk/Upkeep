@@ -12,10 +12,9 @@ from app import MTGApp
 from ui.flow_layout import FlowLayout
 from ui.layout_utils import clear_layout
 from ui.components.image_tile import ImageTile
-import scryfall
 from card_sort import name_key
 from models.deck import SOURCE_MOXFIELD
-from card_fields import plural
+from text_format import plural
 from ui.components.toggle_switch import ToggleSwitch
 from ui.components.sticky_page import StickyHeaderPage
 
@@ -172,12 +171,12 @@ class DecksScreen(QWidget):
         shown = 0
         for deck in self._filtered_decks():
             shown += 1
-            commander_url = self._commander_url(deck)
+            # the commander card's own image (and cache name — shared with the
+            # card's other images, so artist proofs apply); none until loaded
+            image_url, cache_name = deck.commander_art() or ("", f"commander_{deck.deck_id}")
             tile = ImageTile(
-                image_url=commander_url,
-                # the commander card's own cache name — shared with the card's
-                # other images, and artist proofs apply (models.artist_proofs)
-                cache_name=scryfall.card_image_cache_name(deck.commanders[0]) if deck.commanders else f"commander_{deck.deck_id}",
+                image_url=image_url,
+                cache_name=cache_name,
                 caption=deck.name,
                 caption_badge=SOURCE_BADGES.get(deck.source),
                 payload=deck,
@@ -190,10 +189,3 @@ class DecksScreen(QWidget):
             self._flow.addWidget(tile)
 
         self._result_count.setText(plural(shown, "deck") if self._name_filter else "")
-
-    def _commander_url(self, deck) -> str:
-        """The deck's commander art URL for its tile, or "" if the deck
-        has no commander data loaded yet."""
-        if deck.commanders and "image_url" in deck.commanders[0]:
-            return deck.commanders[0]["image_url"]
-        return ""

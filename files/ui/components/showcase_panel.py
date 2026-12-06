@@ -23,7 +23,7 @@ _session_showcase_id = None
 
 import availability
 import scryfall
-from card_fields import plural
+from text_format import plural
 from card_search import DFC_LAYOUTS
 from models import artist_proofs, showcases
 from ui.components.image_tile import make_placeholder

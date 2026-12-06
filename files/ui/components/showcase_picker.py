@@ -8,7 +8,6 @@ from PySide6.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushBu
 
 import availability
 import card_sort
-from card_fields import plural
 from models import showcases
 from ui.components.card_grid_view import CardGridView
 from ui.components.search_box import ERROR_COLOR, SearchBox
@@ -61,7 +60,7 @@ class ShowcasePickerDialog(QDialog):
     def _grid_filter(self, predicate):
         self._grid.setFilter(predicate)
         if predicate is not None:
-            self._search.set_result_text(plural(self._grid.filtered_count(), "result"))
+            self._search.set_result_text(self._grid.result_text())
 
     def _on_card_clicked(self, entry: dict):
         """Adds the clicked version to the showcase (once per showcase)."""

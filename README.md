@@ -142,9 +142,9 @@ To move from running the source to the downloaded app (or back), copy the `data/
   - only one Upkeep runs at a time, so two windows can't add up to more than the limit (starting it again brings the open window forward);
   - no deck building in Upkeep (that's the separate Upkeep Builder), and Upkeep stays free. If Moxfield can't be reached, import its CSV export instead (Settings → Import from Moxfield export).
 - **Scryfall:**
-  - **Collection prices** are separate from the collection: fetched automatically whenever Scryfall has new ones (about 45 batch requests for 3,000+ printings). Scryfall updates its prices once a day at no fixed time, so Upkeep asks when it last did (one small request, at startup and every half hour) and only fetches when that changed. If that check fails, it fetches once per calendar day instead. and Moxfield's prices can lag a day or more behind. Refreshing or importing the collection only fetches prices for cards that are new.
+  - **Collection prices** are separate from the collection: fetched automatically whenever Scryfall has new ones (about 45 batch requests for 3,000+ printings). Scryfall updates its prices once a day at no fixed time, so Upkeep asks when it last did (one small request, at startup and every half hour) and only fetches when that changed. If that check fails, it fetches once per calendar day instead. Moxfield's prices can lag a day or more behind, so Upkeep uses Scryfall's. Refreshing or importing the collection only fetches prices for cards that are new.
   - **Card lookups** for purchases and collection CSV imports use batch requests of 75 cards.
-  - **Requests are throttled** to 2 per second across the whole app; if Scryfall still answers "too many requests" (429), the app waits and retries.
+  - **Requests are throttled** to 2 per second across the whole app, and the big 75-card price lookups to 1 per second (about 45 seconds for 3,000+ printings). If Scryfall still answers "too many requests" (429), the app waits as long as Scryfall asks and retries.
   - **Card images** come from Scryfall's image servers, which aren't rate-limited like the API, and are cached on disk.
 
 ---
@@ -164,14 +164,16 @@ files/
 ├── cardmarket.py          Cardmarket PDF → purchase (+ Moxfield export)
 ├── token_print.py         token sheets (.docx)
 ├── card_search.py, card_sort.py, printing.py, ...    card logic
-├── models/                collection, decks, purchases,
+├── availability.py        which of a deck's cards you own / have free
+├── text_format.py         "3 cards", "€1,234.50" — the same everywhere
+├── models/                collection, decks, purchases, card tags,
 │   │                      value / price history, ...
 │   └── game_tracker/      data, store (GameTracker), elo, stats
 └── ui/
-    ├── main_window.py, sidebar.py, theme.py, style.qss
+    ├── main_window.py     builds the screens and wires them together
+    ├── sidebar.py, theme.py, style.qss
     ├── screens/           one file per page (home, decks, collection,
-    │   │                  game_tracker, other_apps, purchases, ...)
-    │   └── deck_maker/    screen, commander page, build page, helpers
+    │                      game_tracker, availability, other_apps, ...)
     └── components/        shared widgets: card grid, card tiles,
                            clickable label, section card, popouts,
                            charts, dialogs, ...

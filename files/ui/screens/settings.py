@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
 import moxfield
 import paths
 import sync_log
-from ui.components.section_card import SectionCard, back_button
+from ui.components.section_card import SectionCard, add_page_header
 from ui.components.artist_proofs_panel import ArtistProofsPanel
 from ui.search_help import SEARCH_HELP_HTML
 from ui.components.toggle_switch import ToggleSwitch
@@ -236,15 +236,7 @@ class SettingsScreen(QWidget):
         outer.setContentsMargins(40, 30, 40, 40)
         outer.setSpacing(16)
 
-        top_bar = QHBoxLayout()
-        back_btn = back_button(lambda: self._pages.setCurrentWidget(self._main_page))
-        top_bar.addWidget(back_btn)
-        top_bar.addStretch()
-        outer.addLayout(top_bar)
-
-        title = QLabel("Custom card images")
-        title.setObjectName("screenTitle")
-        outer.addWidget(title)
+        add_page_header(outer, "Custom card images", lambda: self._pages.setCurrentWidget(self._main_page))
 
         self.proofs_panel = ArtistProofsPanel(self.app)
         self.proofs_panel.proofs_changed.connect(self.proofs_changed.emit)
@@ -268,15 +260,7 @@ class SettingsScreen(QWidget):
         outer.setContentsMargins(40, 30, 40, 40)
         outer.setSpacing(16)
 
-        top_bar = QHBoxLayout()
-        back_btn = back_button(lambda: self._pages.setCurrentWidget(self._main_page))
-        top_bar.addWidget(back_btn)
-        top_bar.addStretch()
-        outer.addLayout(top_bar)
-
-        title = QLabel("Search syntax")
-        title.setObjectName("screenTitle")
-        outer.addWidget(title)
+        add_page_header(outer, "Search syntax", lambda: self._pages.setCurrentWidget(self._main_page))
 
         guide = QTextBrowser()
         guide.setObjectName("searchHelp")
@@ -295,15 +279,7 @@ class SettingsScreen(QWidget):
         outer.setContentsMargins(40, 30, 40, 40)
         outer.setSpacing(16)
 
-        top_bar = QHBoxLayout()
-        back_btn = back_button(lambda: self._pages.setCurrentWidget(self._main_page))
-        top_bar.addWidget(back_btn)
-        top_bar.addStretch()
-        outer.addLayout(top_bar)
-
-        title = QLabel("Sync log")
-        title.setObjectName("screenTitle")
-        outer.addWidget(title)
+        add_page_header(outer, "Sync log", lambda: self._pages.setCurrentWidget(self._main_page))
 
         self._last_synced_label = QLabel()
         self._last_synced_label.setObjectName("settingsLabel")

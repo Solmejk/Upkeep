@@ -7,19 +7,39 @@ the Collection and Purchases screens.
 
 from languages import DEFAULT_LANGUAGE, deck_card_language, entry_language
 
+NONFOIL, FOIL, ETCHED = "nonfoil", "foil", "etched"
+
+
+def finish_of(copy: dict) -> str:
+    """NONFOIL / FOIL / ETCHED for a copy — a collection entry, a deck card
+    or a card popup payload (all carry Moxfield's "isFoil" and/or "finish")."""
+    return normalize_finish(copy.get("isFoil"), copy.get("finish"))
+
+
+def normalize_finish(is_foil: bool, finish: str) -> str:
+    """NONFOIL / FOIL / ETCHED from Moxfield's isFoil flag and finish text
+    ("nonFoil", "foil", "etched"; older data may have only isFoil)."""
+    finish = str(finish or "").lower()
+    if finish == ETCHED:
+        return ETCHED
+    return FOIL if is_foil or finish == FOIL else NONFOIL
+
+
+def is_foil(copy: dict) -> bool:
+    """True for foil and etched copies — the ones priced at the foil price."""
+    return finish_of(copy) != NONFOIL
+
 
 def printing_key(set_code: str, cn: str, is_foil: bool, finish: str, language: str = DEFAULT_LANGUAGE) -> tuple:
     """(set, cn, finish, language) — see the module docstring. Works for
     collection entries and deck cards alike (entry_printing_key /
     deck_card_printing_key)."""
-    finish = str(finish or "").lower()
-    if finish != "etched":
-        finish = "foil" if is_foil or finish == "foil" else "nonfoil"
-    return (str(set_code).lower(), str(cn), finish, str(language or DEFAULT_LANGUAGE).lower())
+    return (str(set_code).lower(), str(cn), normalize_finish(is_foil, finish),
+            str(language or DEFAULT_LANGUAGE).lower())
 
 
 def entry_printing_key(entry: dict) -> tuple:
-    """printing_key of a collection entry (or a DeckDraft card)."""
+    """printing_key of a collection entry."""
     card = entry["card"]
     return printing_key(card.get("set", ""), card.get("cn", ""), entry.get("isFoil"), entry.get("finish"),
                         entry_language(entry))

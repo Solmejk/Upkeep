@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
     QInputDialog, QMessageBox,
 )
 
-from card_fields import plural
+from text_format import plural
 from models import game_tracker as gt
 
 

@@ -8,6 +8,7 @@ import re
 import unicodedata
 
 from card_fields import is_land
+from printing import ETCHED, FOIL, NONFOIL, finish_of, is_foil
 
 SORT_NAME = "name"
 SORT_PRICE_DESC = "price_desc"
@@ -21,7 +22,7 @@ SORT_LABELS = {  # mode -> Sort menu label, in menu order
 }
 
 COLOR_ORDER = "WUBRG"
-FINISH_ORDER = {"nonfoil": 0, "foil": 1, "etched": 2}
+FINISH_ORDER = {NONFOIL: 0, FOIL: 1, ETCHED: 2}
 
 
 def name_key(name: str) -> str:
@@ -46,16 +47,9 @@ def copy_price(entry: dict):
     """EUR price of the copy — the foil price for foil / etched copies
     when there is one; None if unknown."""
     prices = entry["card"].get("prices") or {}
-    if _finish(entry) != "nonfoil" and prices.get("eur_foil"):
+    if is_foil(entry) and prices.get("eur_foil"):
         return prices["eur_foil"]
     return prices.get("eur")
-
-
-def _finish(entry: dict) -> str:
-    finish = str(entry.get("finish") or "").lower()
-    if finish == "etched":
-        return "etched"
-    return "foil" if entry.get("isFoil") or finish == "foil" else "nonfoil"
 
 
 def _version_key(entry: dict) -> tuple:
@@ -67,7 +61,7 @@ def _version_key(entry: dict) -> tuple:
         card.get("released_at", ""),
         int(digits.group()) if digits else 0,
         cn,
-        FINISH_ORDER[_finish(entry)],
+        FINISH_ORDER[finish_of(entry)],
     )
 
 

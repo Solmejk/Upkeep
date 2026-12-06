@@ -17,7 +17,7 @@ from datetime import date
 from pathlib import Path
 
 import cardmarket
-from card_fields import plural
+from text_format import euro, plural
 from models import purchases
 from printing import entry_printing_key
 from ui.components.section_card import back_button
@@ -39,7 +39,7 @@ def purchase_summary(p: dict) -> str:
         parts.append(p["date"])
     parts.append(plural(sum(e["quantity"] for e in purchases.received_entries(p)), "card"))
     if p.get("total") is not None:
-        parts.append(f"€{p['total']:,.2f}")
+        parts.append(euro(p['total']))
     return "  ·  ".join(parts)
 
 
@@ -162,7 +162,7 @@ class PurchasesScreen(QWidget):
         self._detail.entry_menu_requested.connect(self._on_card_menu)
 
         # Back button before the title; export / delete after it
-        header = self._detail._header_layout
+        header = self._detail.header_layout
         back_btn = back_button(self.reload)  # reload: card counts may have changed
         header.insertWidget(0, back_btn)
         header.insertSpacing(1, 16)
@@ -195,11 +195,11 @@ class PurchasesScreen(QWidget):
         lines = []
         paid = []
         if p.get("article_value") is not None:
-            paid.append(f"cards €{p['article_value']:,.2f}")
+            paid.append(f"cards {euro(p['article_value'])}")
         if p.get("shipping") is not None:
-            paid.append(f"shipping €{p['shipping']:,.2f}")
+            paid.append(f"shipping {euro(p['shipping'])}")
         if p.get("total") is not None:
-            paid.append(f"<b>total €{p['total']:,.2f}</b>")
+            paid.append(f"<b>total {euro(p['total'])}</b>")
         if paid:
             lines.append("Paid: " + " · ".join(paid))
         meta = [x for x in (p.get("seller") and f"Seller: {p['seller']}",
@@ -214,7 +214,7 @@ class PurchasesScreen(QWidget):
             count = sum(n for _, n in removed)
             refund = sum(e["purchasePrice"] * e["removed"] for e in p["entries"] if e.get("removed"))
             names = ", ".join(f"{n}x {name}" if n > 1 else name for name, n in removed)
-            lines.append(f"Removed (not received): {plural(count, 'card')}, €{refund:,.2f} — {names}")
+            lines.append(f"Removed (not received): {plural(count, 'card')}, {euro(refund)} — {names}")
         unresolved = [e["card"]["name"] for e in purchases.received_entries(p) if e.get("unresolved")]
         if unresolved:
             lines.append("Not found on Scryfall (no image / price): " + ", ".join(unresolved))

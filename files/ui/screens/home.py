@@ -15,7 +15,8 @@ from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QFrame
 import daily_commander
 import scryfall
 from app import MTGApp
-from card_fields import front_type, plural
+from card_fields import front_type
+from text_format import plural
 from models import game_tracker as gt
 from ui.components.card_grid_view import entry_payload
 from ui.components.clickable_label import ClickableLabel
@@ -23,11 +24,12 @@ from ui.components.image_tile import ImageTile
 from ui.theme import elo_color
 from ui.components.showcase_panel import ShowcasePanel
 from ui import theme
+from ui.layout_utils import clear_layout
 
 MUTED = theme.MUTED
-ART_W, ART_H = 180, 252  # 50% bigger than the old 120 × 168
-# a card image by (fuzzy) name — for decks typed in by name, without a commander on file
+ART_W, ART_H = 180, 252  # the Home cards' card art
 CARD_MAX_W = 540  # each Home card (Game Tracker, commander of the day): art + a text column, no more
+# a card image by (fuzzy) name — for decks typed in by name, without a commander on file
 NAMED_IMAGE_URL = "https://api.scryfall.com/cards/named?format=image&version=normal&fuzzy={}"
 
 
@@ -44,10 +46,7 @@ class _TrackerCard(QFrame):
         self._layout.setSpacing(28)
 
     def refresh(self):
-        while self._layout.count():
-            item = self._layout.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
+        clear_layout(self._layout)
 
         app = self._home.app
         tracker = gt.GameTracker()
@@ -113,11 +112,10 @@ class _TrackerCard(QFrame):
         the commander's / deck's name."""
         deck = next((d for d in self._home.app.decks if best.deck.deck_id and d.deck_id == best.deck.deck_id), None)
         if deck is not None:
-            if not deck.commanders:
-                deck.load()  # cache read — the commander isn't in the deck list stub
-            if deck.commanders and deck.commanders[0].get("image_url"):
-                commander = deck.commanders[0]
-                return commander["image_url"], scryfall.card_image_cache_name(commander)
+            if not deck.cards:
+                deck.load()  # cache read only — the commander isn't in the deck list stub
+            if deck.commander_art():
+                return deck.commander_art()
         name = best.deck.commander or best.deck.name
         return NAMED_IMAGE_URL.format(quote(name)), f"named_{name.lower().replace(' ', '_')}"
 
@@ -144,7 +142,7 @@ class _CommanderOfTheDay(QFrame):
         if key == self._shown:
             return
         self._shown = key
-        _clear(self._layout)
+        clear_layout(self._layout)
         self.setVisible(entry is not None)
         if entry is None:
             return
@@ -183,15 +181,6 @@ class _CommanderOfTheDay(QFrame):
         text.addWidget(info)
         text.addStretch()
         self._layout.addLayout(text, 1)
-
-
-def _clear(layout):
-    while layout.count():
-        item = layout.takeAt(0)
-        if item.widget():
-            item.widget().deleteLater()
-        elif item.layout():
-            _clear(item.layout())
 
 
 class HomeScreen(QWidget):

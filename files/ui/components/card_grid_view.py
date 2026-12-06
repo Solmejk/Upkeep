@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 
 import card_sort
 import scryfall
+from text_format import search_results
 from languages import entry_language
 from ui.image_loader import ImageLoader
 from ui.components.image_tile import make_placeholder, paint_tint_overlay
@@ -52,6 +53,10 @@ class CollectionModel(QAbstractListModel):
         if parent.isValid():
             return 0
         return len(self._filtered)
+
+    def filtered_copies(self) -> int:
+        """Copies the shown rows stand for (their quantities summed)."""
+        return sum(entry.get("quantity", 1) for entry in self._filtered)
 
     def data(self, index: QModelIndex, role: int = Qt.DisplayRole):
         """Qt model API: Qt.UserRole returns the full entry dict (what
@@ -272,12 +277,6 @@ class CardGridView(QListView):
         super().updateGeometries()
         self.verticalScrollBar().setSingleStep(SCROLL_STEP)
 
-    def reload_images(self):
-        """Drops the loaded images so they're fetched again (e.g. after an
-        artist proof was added or removed)."""
-        self._delegate.set_cell_width(self._delegate.cell_width)
-        self.viewport().update()
-
     def setCardData(self, cards: list):
         """(Re)populates the grid. cards: raw Moxfield collection entries
         (see CollectionModel)."""
@@ -295,6 +294,12 @@ class CardGridView(QListView):
         """Number of cards currently visible (post-filter)."""
         model = self.model()
         return model.rowCount() if model else 0
+
+    def result_text(self) -> str:
+        """The search count for the visible cards: "3 results · 7 cards"."""
+        model = self.model()
+        copies = model.filtered_copies() if isinstance(model, CollectionModel) else 0
+        return search_results(self.filtered_count(), copies)
     
     def contextMenuEvent(self, event):
         """Right-click on a card: emits entry_menu_requested (the

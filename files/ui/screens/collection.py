@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
 
 import availability
 import card_sort
-from card_fields import plural
+from text_format import euro
 from ui.components.sort_button import build_sort_button
 from languages import entry_language
 from printing import deck_card_printing_key, entry_printing_key
@@ -92,7 +92,7 @@ class CollectionScreen(QWidget):
         self._refresh_btn.clicked.connect(self.refresh_requested.emit)
         self._refresh_btn.setVisible(refreshable)
         header_layout.addWidget(self._refresh_btn)
-        self._header_layout = header_layout  # embedders may add buttons (see PurchasesScreen)
+        self.header_layout = header_layout  # the title row: embedders add their buttons (see PurchasesScreen)
 
         top_layout.addWidget(header_row)
 
@@ -257,8 +257,7 @@ class CollectionScreen(QWidget):
         self._grid.setFilter(predicate)
         if predicate is None:
             return
-        showing = self._grid.filtered_count()
-        self._search.set_result_text(plural(showing, "result"))
+        self._search.set_result_text(self._grid.result_text())
 
     def _render_stats(self):
         """Computes and displays the stats header (total/unique cards,
@@ -291,7 +290,7 @@ class CollectionScreen(QWidget):
         text = (
             f"<b>{total_cards}</b> cards · <b>{different_cards}</b> different cards · "
             f"<b>{versions}</b> versions<br>"
-            f"<b>€{total_value:,.2f}</b><br><br>"
+            f"<b>{euro(total_value)}</b><br><br>"
             f"Common: {rarity_counts['common']} · "
             f"Uncommon: {rarity_counts['uncommon']} · "
             f"Rare: {rarity_counts['rare']} · "

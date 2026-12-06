@@ -24,6 +24,16 @@ def refresh_all(user: User, source: str):
     refresh_decks(user, source)
 
 
+def login(username: str) -> User:
+    """A new, fully fetched User for `username` (refresh_all). Built on its
+    own rather than replacing the current one, so a login that fails
+    partway (a wrong username, the network) can't leave a working session
+    half-loaded — the caller swaps it in only on success. Raises on failure."""
+    user = User(username)
+    refresh_all(user, "Login")
+    return user
+
+
 def refresh_collection(user: User, source: str):
     """Re-fetches the collection from Moxfield, then prices for any new
     printings in it (_update_prices). Only gets past the first step if

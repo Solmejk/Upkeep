@@ -24,7 +24,7 @@ from pathlib import Path
 import cache_io
 import paths
 import scryfall
-from cardmarket import moxfield_card
+from text_format import plural
 
 REQUIRED = ("Count", "Name", "Edition", "Collector Number")
 
@@ -136,7 +136,7 @@ def _matches(name: str, sc: dict) -> bool:
 def entry(row: dict, sc: dict, number: int) -> dict:
     """One collection entry, in the shape Moxfield's API returns (what
     models/collection.py and every screen read)."""
-    card = moxfield_card(sc)
+    card = scryfall.as_collection_card(sc)
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     return {
         "id": f"csv{number}",
@@ -178,5 +178,5 @@ def import_file(path: Path, collection_id: str) -> tuple[str, list[dict]]:
     })
     summary = f"{total} cards ({len(entries)} unique) from {Path(path).name}"
     if missing:
-        summary += f", {len(missing)} row{'s' if len(missing) != 1 else ''} not found on Scryfall"
+        summary += f", {plural(len(missing), 'row')} not found on Scryfall"
     return summary, missing

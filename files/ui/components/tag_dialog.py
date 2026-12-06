@@ -10,8 +10,10 @@ from PySide6.QtWidgets import (
 )
 
 from models import card_tags
+from text_format import plural
 from ui import theme
 from ui.flow_layout import FlowLayout
+from ui.layout_utils import clear_layout
 
 CHIP_STYLE = f"""
 QPushButton {{
@@ -130,7 +132,7 @@ class TagDialog(QDialog):
     def _reload(self):
         own = card_tags.tags_for(self._name)
         everything = card_tags.all_tags()
-        _clear(self._own)
+        clear_layout(self._own)
         if own:
             for tag in own:
                 chip = _chip(f"{tag}  ✕", "Click to remove this tag", OWN_CHIP_STYLE)
@@ -142,10 +144,10 @@ class TagDialog(QDialog):
             self._own.addWidget(empty)
 
         own_lower = {t.lower() for t in own}
-        _clear(self._others)
+        clear_layout(self._others)
         others = [(t, n) for t, n in everything.items() if t.lower() not in own_lower]
         for tag, count in others:
-            chip = _chip(f"{tag}  {count}", f"Add “{tag}” (on {count} card{'s' if count != 1 else ''})", CHIP_STYLE)
+            chip = _chip(f"{tag}  {count}", f"Add “{tag}” (on {plural(count, 'card')})", CHIP_STYLE)
             chip.clicked.connect(lambda _=False, t=tag: self._add(t))
             self._others.addWidget(chip)
         self._others_title.setText("Your other tags — click to add" if others
@@ -160,10 +162,3 @@ def _chip(text: str, tooltip: str, style: str) -> QPushButton:
     chip.setAutoDefault(False)
     chip.setStyleSheet(style)
     return chip
-
-
-def _clear(layout):
-    while layout.count():
-        item = layout.takeAt(0)
-        if item.widget():
-            item.widget().deleteLater()

@@ -34,6 +34,7 @@ class Deck:
         self._cards = []
         self._total_cards = 0
         self._commanders = []
+        self._tokens = []
         self._value = 0
         self._active = is_active(self._deck_id)
         self._format = ""
@@ -84,7 +85,7 @@ class Deck:
         """Tokens / emblems the deck's cards make (Moxfield decks only —
         see _trim_tokens): flat name/set/cn/image_url/type_line/price
         dicts plus "made_by" (names of the deck cards that create it)."""
-        return getattr(self, "_tokens", [])
+        return self._tokens
 
     @property
     def commanders(self):
@@ -130,6 +131,24 @@ class Deck:
         self._value = data["value"]
         self._source = data.get("source", SOURCE_MOXFIELD)
         self._outdated = data.get("cache_version", 1) < CACHE_VERSION
+
+    def ensure_loaded(self, refetch_outdated: bool = False):
+        """Loads the deck if it isn't loaded yet: from the cache, else from
+        Moxfield (no cache, e.g. after clearing it — or, with
+        refetch_outdated, a cache in an older format, see outdated).
+        Raises if that fetch fails."""
+        if not self._cards:
+            self.load()
+        if not self._cards or (refetch_outdated and self._outdated):
+            self.load(force=True)
+
+    def commander_art(self) -> tuple[str, str] | None:
+        """(image url, image cache name) of the first commander's card, or
+        None if the deck has no commander (or isn't loaded yet)."""
+        commander = self._commanders[0] if self._commanders else None
+        if not commander or not commander.get("image_url"):
+            return None
+        return commander["image_url"], scryfall.card_image_cache_name(commander)
 
     @staticmethod
     def _trim_raw_deck(raw: dict) -> dict:

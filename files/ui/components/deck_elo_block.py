@@ -8,7 +8,7 @@ has no recorded games.
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QLabel
 
-from card_fields import plural
+from text_format import plural
 from models import game_tracker as gt
 from ui.theme import elo_color
 from ui.components.value_chart import ValueChart

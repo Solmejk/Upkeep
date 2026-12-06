@@ -55,31 +55,33 @@ def clear_images():
     print("Cleared image cache.")
 
 
+CATEGORIES = {  # name (as Settings and the command line use it) -> what clears it
+    "collection": clear_collection,
+    "decks": clear_decks,
+    "profile": clear_profile,
+    "images": clear_images,
+}
+
+
+def clear(category: str):
+    """Clears one cache category (a CATEGORIES name). Raises KeyError for
+    an unknown one."""
+    CATEGORIES[category]()
+
+
 def clear_all():
     """Clears every cache category."""
-    clear_collection()
-    clear_decks()
-    clear_profile()
-    clear_images()
+    for clear_category in CATEGORIES.values():
+        clear_category()
 
 
 if __name__ == "__main__":
     import sys
-    if len(sys.argv) < 2:
-        print("Usage: python clear_cache.py [collection|decks|profile|images|all]")
-        sys.exit(1)
-
-    target = sys.argv[1].lower()
-    if target == "collection":
-        clear_collection()
-    elif target == "decks":
-        clear_decks()
-    elif target == "profile":
-        clear_profile()
-    elif target == "images":
-        clear_images()
-    elif target == "all":
+    target = sys.argv[1].lower() if len(sys.argv) > 1 else ""
+    if target == "all":
         clear_all()
+    elif target in CATEGORIES:
+        clear(target)
     else:
-        print(f"Unknown: {target}")
+        print(f"Usage: python clear_cache.py [{'|'.join(CATEGORIES)}|all]")
         sys.exit(1)

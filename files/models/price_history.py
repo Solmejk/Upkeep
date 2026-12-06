@@ -15,6 +15,7 @@ missing from older rows). About 12 bytes per printing per day — roughly
 from datetime import date, timedelta
 
 import cache_io
+import printing
 import paths
 import scryfall_prices
 
@@ -149,7 +150,7 @@ def movers(tiles: list, period: str = "last"):
         sid = tile["card"].get("scryfall_id")
         if not sid:
             continue
-        foil = bool(tile.get("isFoil")) or str(tile.get("finish", "")).lower() in ("foil", "etched")
+        foil = printing.is_foil(tile)
         old, new = price_on(prev_day, sid, foil), price_on(last_day, sid, foil)
         if old is None and new is not None:  # added since: from its first price
             old = next((p for p in (price_on(d, sid, foil) for d in later_days) if p is not None), None)

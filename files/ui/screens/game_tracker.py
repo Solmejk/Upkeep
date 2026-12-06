@@ -20,12 +20,13 @@ from PySide6.QtWidgets import (
     QHeaderView, QScrollArea, QFrame, QMenu, QMessageBox, QAbstractItemView,
 )
 
-from card_fields import plural
+from text_format import plural
 from models import game_tracker as gt
 from ui.components.clickable_label import ClickableLabel
 from ui.components.game_dialog import GameDialog
 from ui.components.players_dialog import PlayersDialog
 from ui import theme
+from ui.layout_utils import clear_layout
 
 WIN_COLOR = theme.WIN
 LOSS_COLOR = theme.LOSS
@@ -134,9 +135,6 @@ def _cell(text: str, sort_value, color: str = TEXT, align=Qt.AlignCenter, toolti
 
 def _name_cell(text: str, color: str = TEXT, tooltip: str = "") -> _SortItem:
     return _cell(text, text.lower(), color, Qt.AlignLeft, tooltip)
-
-
-_elo_color = theme.elo_color
 
 
 def _stats_table(headers: list) -> QTableWidget:
@@ -255,10 +253,7 @@ class GameTrackerScreen(QWidget):
         self._fill_decks()
         self._match_widths()
 
-        while self._games_layout.count():
-            item = self._games_layout.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
+        clear_layout(self._games_layout)
         games = self.tracker.games_sorted()
         self._games_title.setText(f"Games ({len(games)})" if games else "Games")
         if not games:
@@ -340,7 +335,7 @@ class GameTrackerScreen(QWidget):
                 _cell(str(s.games), s.games),
                 _cell(str(s.wins), s.wins),
                 _cell(f"{s.win_rate * 100:.0f}%", s.win_rate),
-                _cell(f"{s.elo:.0f}", s.elo, _elo_color(s.elo)),
+                _cell(f"{s.elo:.0f}", s.elo, theme.elo_color(s.elo)),
             ])
         self._fill_table(self._players_table, rows)
 
@@ -356,7 +351,7 @@ class GameTrackerScreen(QWidget):
                 self._player_cell(_name_cell(self.player_label(s.owner), color=MUTED), s.owner.id),
                 _cell(str(s.games), s.games),
                 _cell(f"{s.win_rate * 100:.0f}%", s.win_rate),
-                _cell(f"{s.elo:.0f}", s.elo, _elo_color(s.elo)),
+                _cell(f"{s.elo:.0f}", s.elo, theme.elo_color(s.elo)),
             ])
         self._fill_table(self._decks_table, rows)
 

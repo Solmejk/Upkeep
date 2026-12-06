@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
 )
 
 import availability
-from card_fields import plural
+from text_format import plural
 from ui.components.overlay_modal import OverlayModal
 
 

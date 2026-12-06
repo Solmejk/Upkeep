@@ -151,6 +151,3 @@ class PlayerStats:
     def win_rate(self) -> float:
         return self.wins / self.games if self.games else 0.0
 
-
-def plural_players(n: int) -> str:
-    return f"{n} player" if n == 1 else f"{n} players"

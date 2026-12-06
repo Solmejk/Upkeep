@@ -42,10 +42,6 @@ def saved() -> dict:
     return _load()
 
 
-def _to_float(value):
-    return float(value) if value not in (None, "") else None
-
-
 def needs_daily_refresh(scryfall_updated: str | None = None) -> bool:
     """True if a full price fetch would bring new prices: Scryfall updated
     them (scryfall_updated, from scryfall.prices_updated_at) since the
@@ -101,13 +97,13 @@ def refresh(entries: list, only_new: bool = False, scryfall_updated: str | None 
     def keep(cards):  # each batch as it arrives — a later failure doesn't lose it
         for card in cards:
             p = card.get("prices") or {}
-            prices[card["id"]] = {k: _to_float(p.get(k)) for k in PRICE_KEYS}
+            prices[card["id"]] = {k: scryfall.parse_price(p.get(k)) for k in PRICE_KEYS}
             got.add(card["id"])
         done_today.update(got)
 
     batches = -(-len(todo) // scryfall.COLLECTION_BATCH)
     try:
-        with progress.stage("Prices", total=batches, step_seconds=0.5) as step:  # Scryfall: 2 requests/s
+        with progress.stage("Prices", total=batches, step_seconds=scryfall.COLLECTION_INTERVAL) as step:
             def keep_and_count(cards):
                 keep(cards)
                 step.advance()

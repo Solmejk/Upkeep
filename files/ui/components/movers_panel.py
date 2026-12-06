@@ -15,6 +15,7 @@ from PySide6.QtWidgets import QBoxLayout, QComboBox, QHBoxLayout, QLabel, QVBoxL
 import scryfall
 from models import price_history
 from models.price_history import PERCENT_MIN_EUR, PERIODS
+from text_format import euro
 from ui.components.image_tile import ImageTile
 from ui import theme
 
@@ -32,7 +33,7 @@ def _change_text(old: float, new: float) -> str:
     diff = new - old
     sign = "+" if diff >= 0 else "−"
     pct = f" ({sign}{abs(diff) / old * 100:.0f}%)" if old else ""
-    return f"{sign}€{abs(diff):,.2f}{pct}"
+    return f"{sign}{euro(abs(diff))}{pct}"
 
 
 def _muted(text: str, size: int = 12) -> QLabel:
@@ -105,7 +106,7 @@ class MoversPanel(QWidget):
         self._title.setText(f"Biggest movers since {result['previous_day']}")
         self._groups = QBoxLayout(QBoxLayout.LeftToRight)
         self._groups.addWidget(self._group("By value", result["by_value"]))
-        self._groups.addWidget(self._group(f"By percentage (cards €{PERCENT_MIN_EUR:.0f}+)", result["by_percent"]))
+        self._groups.addWidget(self._group(f"By percentage (cards {euro(PERCENT_MIN_EUR, 0)}+)", result["by_percent"]))
         self._groups.addStretch()
         layout.addLayout(self._groups)
         self.set_stacked(self._stacked)
@@ -164,7 +165,7 @@ class MoversPanel(QWidget):
             scryfall.card_image_cache_name(card),
             card["name"], tile_entry, width=IMG_W, height=IMG_H, radius=6,
         )
-        tile.setToolTip(f"{card['name']}: €{old:,.2f} → €{new:,.2f}")
+        tile.setToolTip(f"{card['name']}: {euro(old)} → {euro(new)}")
         tile.clicked.connect(self.tile_clicked.emit)
         tile.request_image_load()
         layout.addWidget(tile, alignment=Qt.AlignHCenter)

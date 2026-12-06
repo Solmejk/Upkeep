@@ -1,12 +1,14 @@
 """Game Tracker statistics, computed from a GameTracker's games: games /
 wins / Elo per player and per deck, Elo histories (one point per game),
-head-to-head matchups, pilots, and which deck a seat counts for (a deck =
+head-to-head matchups (and from them a deck's nemesis and prey), pilots, and which deck a seat counts for (a deck =
 its owner + the deck, so borrowed games count for the owner's deck).
 GameTracker exposes each of these as a method.
 """
 
+from text_format import plural
+
+from .data import ELO_START, DeckStats, PlayerStats
 from .elo import ratings as elo_ratings
-from .data import ELO_START, DeckStats, PlayerStats, plural_players
 
 
 def player_stats(tracker) -> list:
@@ -37,7 +39,7 @@ def player_elo_history(tracker, player_id: str) -> list:
         result = ("Won" if game.winner_id == player_id
                   else "No winner" if game.winner_id is None else "Lost")
         points.append({"date": game.date, "label": f"Game {n} · {game.date}", "value": rating,
-                       "detail": f"{result} · {plural_players(len(game.seats))}"})
+                       "detail": f"{result} · {plural(len(game.seats), 'player')}"})
     return points
 
 
@@ -57,7 +59,7 @@ def deck_elo_history(tracker, deck_key: tuple) -> list:
                   else "No winner" if game.winner_id is None else "Lost")
         pilot = tracker.players[seat.player_id].display_name
         points.append({"date": game.date, "label": f"Game {n} · {game.date}", "value": rating,
-                       "detail": f"{result} · played by {pilot} · {plural_players(len(game.seats))}"})
+                       "detail": f"{result} · played by {pilot} · {plural(len(game.seats), 'player')}"})
     return points
 
 
@@ -86,6 +88,20 @@ def deck_matchups(tracker, deck_key: tuple) -> list:
                 rec[1] += 1
     return [{"deck": latest[k][0], "owner": latest[k][1], "key": k, "wins": w, "losses": l}
             for k, (w, l) in record.items()]
+
+
+def nemesis(matchups: list) -> dict | None:
+    """Of deck_matchups(): the deck that has beaten this one most (ties: the
+    worse record for us), or None if no deck has beaten it."""
+    lost_to = [m for m in matchups if m["losses"]]
+    return max(lost_to, key=lambda m: (m["losses"], -m["wins"]), default=None)
+
+
+def prey(matchups: list) -> dict | None:
+    """Of deck_matchups(): the deck this one has beaten most (ties: the
+    better record for us), or None if it hasn't beaten any."""
+    beaten = [m for m in matchups if m["wins"]]
+    return max(beaten, key=lambda m: (m["wins"], -m["losses"]), default=None)
 
 
 def deck_pilots(tracker, deck_key: tuple) -> list:

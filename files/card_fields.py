@@ -27,9 +27,3 @@ def face_field(card: dict, field: str):
     if value in (None, "") and card.get("card_faces"):
         value = card["card_faces"][0].get(field)
     return value
-
-
-def plural(count: int, word: str, plural_word: str | None = None) -> str:
-    """"1 card" / "3 cards" (plural_word for irregular plurals,
-    e.g. plural(n, "match", "matches"))."""
-    return f"{count} {word if count == 1 else plural_word or word + 's'}"
