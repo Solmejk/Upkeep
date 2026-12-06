@@ -15,11 +15,15 @@ use for one switches it off: show_card(copies, hide={USED_IN}) (the deck
 page — every card there is in a deck).
 
 show_card(copies, on_next=...) adds a "Next card" button next to Close,
-for going through cards one by one (Settings → Tagger).
+for going through cards one by one (Settings → Tagger) — and opens the
+tag editor for each card straight away.
+
+The tag editor is a window beside the popout (not blocking it): it closes
+when the popout shows another card or closes.
 """
 
-from PySide6.QtCore import Qt, QSize, Signal
-from PySide6.QtGui import QPixmap
+from PySide6.QtCore import QPoint, QRect, QSize, Qt, Signal
+from PySide6.QtGui import QGuiApplication, QPixmap
 from PySide6.QtWidgets import QWidget, QHBoxLayout, QVBoxLayout, QLabel, QPushButton, QScrollArea, QToolButton
 
 from logic import availability
@@ -144,6 +148,8 @@ class CardModal(OverlayModal):
         self._tag_btn.move(CARD_IMG_WIDTH - FLIP_BUTTON_SIZE - 10, 10 + FLIP_BUTTON_SIZE + 8)
         self._tag_btn.clicked.connect(self._edit_tags)
         self._tag_btn.setStyleSheet(FLIP_BUTTON_STYLE)
+        self._tag_dialog = None  # the open tag editor, if any
+        self._tag_dialog_pos = None  # where the last one was (while the popout stays open)
         self._copies: Copies | None = None
         self._hidden = set()  # sections switched off for the shown card
         self._flipped = False
@@ -220,7 +226,8 @@ class CardModal(OverlayModal):
         """Fills the popout for `copies` (Copies, or a dictionary Copies
         can read) and shows it. hide: sections (TAGS, PRICE_HISTORY, OWNED,
         USED_IN, MADE_BY) to leave out. on_next(): shows a "Next card"
-        button that calls it."""
+        button that calls it, and opens the tag editor for the card."""
+        self._close_tag_dialog()  # it belongs to the previous card
         copies = as_copies(copies)
         card = copies.printing
         self._copies, self._hidden = copies, set(hide)
@@ -264,6 +271,8 @@ class CardModal(OverlayModal):
         self._show_overlay()  # covers the window first: its height is the limit
         self._resize_to_fit()
         self._scroll.verticalScrollBar().setValue(0)  # each card starts at the top
+        if on_next is not None and TAGS not in self._hidden:
+            self._edit_tags()  # going through cards to tag them
 
     @staticmethod
     def _set_section(label: QLabel, lines: list[str]):
@@ -295,13 +304,65 @@ class CardModal(OverlayModal):
         self._tag_btn.setToolTip("Tags: " + ", ".join(tags) + " — click to edit" if tags else "Add tags")
 
     def _edit_tags(self):
-        """Tag button: the tag editor for this card. Saved as you go."""
+        """Tag button: the tag editor for this card, beside the popout.
+        Saved as you go; the popout stays usable (Next card, Flip)."""
         from ui.components.tag_dialog import TagDialog
         if self._copies is None:
             return
+        self._close_tag_dialog()
         dialog = TagDialog(self.window(), self._copies.name)
+        dialog.setAttribute(Qt.WA_DeleteOnClose)
         dialog.tags_changed.connect(self._on_tags_changed)
-        dialog.exec()
+        dialog.finished.connect(lambda _result: self._forget_tag_dialog(dialog))
+        if self._tag_dialog_pos is not None:
+            dialog.move(self._tag_dialog_pos)  # where the last card's was (or where you dragged it)
+        else:
+            self._place_beside(dialog)
+        self._tag_dialog = dialog
+        dialog.show()
+        dialog.activateWindow()  # ready to type a tag
+
+    def _close_tag_dialog(self):
+        # (getattr: OverlayModal hides itself while still being built, before there is one)
+        dialog, self._tag_dialog = getattr(self, "_tag_dialog", None), None
+        if dialog is not None:
+            try:
+                dialog.close()
+            except RuntimeError:  # already deleted (the app is shutting down)
+                pass
+
+    def _forget_tag_dialog(self, dialog):
+        """A tag editor closed (Close, Esc, or replaced by the next card's):
+        the next one opens where it was."""
+        self._tag_dialog_pos = dialog.pos()
+        if self._tag_dialog is dialog:
+            self._tag_dialog = None
+
+    def hideEvent(self, event):
+        """The popout closed: so does its tag editor, and the next popout
+        places its editor beside itself again."""
+        self._close_tag_dialog()
+        self._tag_dialog_pos = None
+        super().hideEvent(event)
+
+    def _place_beside(self, dialog):
+        """Moves `dialog` next to the popout — right of it, or left if the
+        screen has no room there — level with its top, so the card stays
+        readable. Left where Qt puts it if neither side fits."""
+        self.layout().activate()  # the popout's new size/position for this card, not the last one's
+        box = QRect(self._content.mapToGlobal(QPoint(0, 0)), self._content.size())  # on screen
+        screen = (self.window().screen() or QGuiApplication.primaryScreen()).availableGeometry()
+        frame = dialog.frameGeometry().size() - dialog.size()  # the title bar and borders
+        width = dialog.width() + frame.width()
+        gap = 16
+        if box.right() + gap + width <= screen.right():
+            x = box.right() + gap
+        elif box.left() - gap - width >= screen.left():
+            x = box.left() - gap - width
+        else:
+            return
+        y = max(screen.top(), min(box.top(), screen.bottom() - dialog.height() - frame.height()))
+        dialog.move(x, y)
 
     def _on_tags_changed(self):
         self._show_tags()
