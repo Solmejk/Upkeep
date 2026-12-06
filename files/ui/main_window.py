@@ -6,6 +6,7 @@ screen: login, logout, cache-clear, Moxfield refresh, and rebuilding the
 data-snapshotting screens after any of those.
 """
 
+import random
 from pathlib import Path
 
 from PySide6.QtCore import QTimer
@@ -24,6 +25,8 @@ from ui.screens.settings import SettingsScreen
 from ui.screens.other_apps import OtherAppsScreen
 from ui.screens.availability import AvailabilityScreen
 from ui.screens.game_tracker import GameTrackerScreen
+from models import card_tags
+from models.card import merge_languages
 from ui.components.card_modal import USED_IN, CardModal
 from ui.components.export_modal import ExportModal
 from ui.components.player_modal import PlayerModal
@@ -97,6 +100,8 @@ class MainWindow(QMainWindow):
         self.settings_screen.refresh_prices_requested.connect(
             lambda: self._start_refresh(sync.refresh_prices, "Settings", "settings_screen"))
         self.settings_screen.import_collection_requested.connect(self._import_collection)
+        self.settings_screen.tagger_requested.connect(self._start_tagger)
+        self._tagger_queue = []  # Settings → Tagger: cards still to show
 
         # Cache clearing (settings screen)
         self.settings_screen.clear_cache_requested.connect(self._clear_cache)
@@ -196,6 +201,25 @@ class MainWindow(QMainWindow):
         """Opens the card popout (a method, so screens built before the
         popout exists can connect to it)."""
         self.card_modal.show_card(card)
+
+    def _start_tagger(self):
+        """Settings → Tagger: one collection card per untagged card name
+        (its first version), in random order, shown one at a time."""
+        first = {}
+        for tile in merge_languages(self.app.collection.cards):
+            first.setdefault(tile.name, tile)
+        self._tagger_queue = [first[name] for name in card_tags.untagged(first)]
+        random.shuffle(self._tagger_queue)
+        self._next_tagger_card()
+
+    def _next_tagger_card(self):
+        """The popout's Next card: the next card that still has no tags."""
+        while self._tagger_queue:
+            copies = self._tagger_queue.pop()
+            if not card_tags.tags_for(copies.name):  # (tagged elsewhere meanwhile)
+                self.card_modal.show_card(copies, on_next=self._next_tagger_card)
+                return
+        QMessageBox.information(self, "Tagger", "No more untagged cards in your collection.")
 
     def _open_deck_detail(self, deck):
         """Slot for DecksScreen.deck_selected: ensures `deck`'s contents

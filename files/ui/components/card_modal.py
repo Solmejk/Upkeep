@@ -13,11 +13,14 @@ and it shows the card big, with everything the app knows about it:
 A section only shows when it has something to show. A screen that has no
 use for one switches it off: show_card(copies, hide={USED_IN}) (the deck
 page — every card there is in a deck).
+
+show_card(copies, on_next=...) adds a "Next card" button next to Close,
+for going through cards one by one (Settings → Tagger).
 """
 
 from PySide6.QtCore import Qt, QSize, Signal
 from PySide6.QtGui import QPixmap
-from PySide6.QtWidgets import QWidget, QVBoxLayout, QLabel, QPushButton, QScrollArea, QToolButton
+from PySide6.QtWidgets import QWidget, QHBoxLayout, QVBoxLayout, QLabel, QPushButton, QScrollArea, QToolButton
 
 from logic import availability
 from core.image_cache import get_back_image_path, get_image_path
@@ -197,20 +200,32 @@ class CardModal(OverlayModal):
         self._scroll.setWidget(self._inner)
         content_layout.addWidget(self._scroll, 1)
 
+        buttons = QHBoxLayout()
+        buttons.addStretch()
         self._close_btn = QPushButton("Close")
         self._close_btn.setObjectName("backButton")
         self._close_btn.clicked.connect(self._dismiss)
-        content_layout.addWidget(self._close_btn, alignment=Qt.AlignCenter)
+        buttons.addWidget(self._close_btn)
+        self._next_btn = QPushButton("Next card")  # only with show_card's on_next
+        self._next_btn.clicked.connect(lambda: self._on_next and self._on_next())
+        self._next_btn.hide()
+        self._on_next = None
+        buttons.addWidget(self._next_btn)
+        buttons.addStretch()
+        content_layout.addLayout(buttons)
 
         self._init_overlay(content)
 
-    def show_card(self, copies, hide=frozenset()):
+    def show_card(self, copies, hide=frozenset(), on_next=None):
         """Fills the popout for `copies` (Copies, or a dictionary Copies
         can read) and shows it. hide: sections (TAGS, PRICE_HISTORY, OWNED,
-        USED_IN, MADE_BY) to leave out."""
+        USED_IN, MADE_BY) to leave out. on_next(): shows a "Next card"
+        button that calls it."""
         copies = as_copies(copies)
         card = copies.printing
         self._copies, self._hidden = copies, set(hide)
+        self._on_next = on_next
+        self._next_btn.setVisible(on_next is not None)
         self._flipped = False
         self._flip_btn.setToolTip("Flip to see the back")
         self._set_image(self._front_path())  # always the front first
@@ -266,7 +281,7 @@ class CardModal(OverlayModal):
         screen to refresh."""
         from ui.components.token_printing_dialog import TokenPrintingDialog  # avoids an import cycle
         if TokenPrintingDialog(self.window(), self._copies).exec():
-            self.show_card(token_printings.apply(self._copies), self._hidden)
+            self.show_card(token_printings.apply(self._copies), self._hidden, self._on_next)
             self.token_printing_changed.emit()
 
     def _show_tags(self):

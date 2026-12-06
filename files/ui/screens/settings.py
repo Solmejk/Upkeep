@@ -36,6 +36,7 @@ class SettingsScreen(QWidget):
     import_collection_requested = Signal()  # "Import collection (CSV)…" (Moxfield export)
     check_updates_requested = Signal()  # Updates → Check for updates
     install_update_requested = Signal()  # Updates → Update to vX (shown once one is found)
+    tagger_requested = Signal()  # Tagger → Start tagging
 
     def __init__(self, app=None):
         """Builds the main settings page and its sub-pages (Sync log,
@@ -72,7 +73,8 @@ class SettingsScreen(QWidget):
 
         for section in (self._build_sync_log_section(), self._build_moxfield_access_section(),
                         self._build_import_section(), self._build_cache_section(),
-                        self._build_search_help_section(), self._build_proofs_section(),
+                        self._build_search_help_section(), self._build_tagger_section(),
+                        self._build_proofs_section(),
                         self._build_updates_section(), self._build_logs_section()):
             outer.addWidget(section)  # SectionCards: fixed height, the page scrolls
 
@@ -218,6 +220,16 @@ class SettingsScreen(QWidget):
     def show_update_available(self, release):
         self._install_update_btn.setText(f"Update to v{release.version}")
         self._install_update_btn.show()
+
+    def _build_tagger_section(self) -> QWidget:
+        """The "Tagger" card: tag your untagged cards one at a time."""
+        section = SectionCard(
+            "Tagger",
+            "Go through the cards in your collection that have no tags yet, one at a time, in "
+            "random order: each opens in the card popout — tag it with the tag button, then "
+            "Next card. Cards you skip don't come back until you start again.")
+        section.add_button("Start tagging", self.tagger_requested.emit)
+        return section
 
     def _build_proofs_section(self) -> QWidget:
         """The "Artist proofs" card on the main page: what they are and a

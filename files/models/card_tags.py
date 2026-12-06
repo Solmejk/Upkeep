@@ -40,6 +40,13 @@ def tags_for(name: str) -> list[str]:
     return list(_data().get(name, []))
 
 
+def untagged(names) -> list[str]:
+    """The names (in the order given, each once) of cards with no tags —
+    for Settings → Tagger."""
+    data = _data()
+    return [name for name in dict.fromkeys(names) if not data.get(name)]
+
+
 def all_tags() -> dict[str, int]:
     """Every tag in use, and how many cards have it, most used first
     (then alphabetical)."""
