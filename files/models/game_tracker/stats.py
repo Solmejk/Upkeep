@@ -5,7 +5,7 @@ its owner + the deck, so borrowed games count for the owner's deck).
 GameTracker exposes each of these as a method.
 """
 
-from text_format import plural
+from core.text_format import plural
 
 from .data import ELO_START, DeckStats, PlayerStats
 from .elo import ratings as elo_ratings

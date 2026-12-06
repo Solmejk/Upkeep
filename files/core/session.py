@@ -1,8 +1,8 @@
 """Remembers which Moxfield username was last logged in, so the app can
 restore the session on the next launch instead of requiring a login."""
 
-import cache_io
-import paths
+from core import cache_io
+from core import paths
 
 
 def get_saved_username() -> str | None:

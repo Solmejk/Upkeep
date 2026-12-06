@@ -6,7 +6,7 @@ standalone CLI: `python clear_cache.py [collection|decks|profile|images|all]`.
 import os
 import shutil
 
-from paths import CACHE_DIR, DECKS_DIR, IMAGES_DIR
+from core.paths import CACHE_DIR, DECKS_DIR, IMAGES_DIR
 
 
 def clear_collection():

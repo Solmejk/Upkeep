@@ -1,7 +1,7 @@
 """cardmarket: reading a purchase PDF's text, and the Moxfield export
 (no PDF reading or Scryfall lookups here)."""
 
-import cardmarket
+from importers import cardmarket
 
 PDF_TEXT = """Purchase #1315055014
 Sent 18.11.2026 14:08

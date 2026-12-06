@@ -7,8 +7,8 @@ A purchase is a dict: "id", "name", "seller", "date", "total", ... plus
 entries, so the Collection screen can show a purchase as-is.
 """
 
-import cache_io
-import paths
+from core import cache_io
+from core import paths
 from models.card import Copies
 
 

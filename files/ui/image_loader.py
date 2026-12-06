@@ -7,7 +7,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import QImage, QPainter, QPainterPath
 
-from image_cache import get_image_path
+from core.image_cache import get_image_path
 
 
 class _TaskSignals(QObject):

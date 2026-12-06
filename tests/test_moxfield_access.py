@@ -7,10 +7,10 @@ import time
 
 import pytest
 
-import moxfield
-import paths
-import rate_limit
-import secret_store
+from services import moxfield
+from core import paths
+from services import rate_limit
+from services import secret_store
 from models.collection import Collection
 
 

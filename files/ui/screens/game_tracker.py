@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
     QHeaderView, QScrollArea, QFrame, QMenu, QMessageBox, QAbstractItemView,
 )
 
-from text_format import plural
+from core.text_format import plural
 from models import game_tracker as gt
 from ui.components.clickable_label import ClickableLabel
 from ui.components.game_dialog import GameDialog

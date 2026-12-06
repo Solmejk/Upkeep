@@ -10,8 +10,8 @@ Tags keep the case they were first written in. Matching ignores case, and
 a tag already used on another card is reused as it was written there.
 """
 
-import cache_io
-import paths
+from core import cache_io
+from core import paths
 
 _MAX_TAG_LENGTH = 40
 _cache: dict | None = None  # name -> [tags], read once

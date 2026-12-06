@@ -30,13 +30,13 @@ from ui.components.player_modal import PlayerModal
 from ui.components.tracker_deck_modal import TrackerDeckModal
 from ui.background import run_in_background
 from ui.update_flow import UpdateFlow
-import clear_cache
-import paths
-import progress
-import session
-import sync
-import image_prefetch
-from image_prefetch import ImagePrefetcher
+from core import clear_cache
+from core import paths
+from core import progress
+from core import session
+from services import sync
+from core import image_prefetch
+from core.image_prefetch import ImagePrefetcher
 
 
 class MainWindow(QMainWindow):

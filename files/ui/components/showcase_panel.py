@@ -21,8 +21,8 @@ QWIDGETSIZE_MAX = 16777215  # Qt's "no maximum" widget size
 NEW_SHOWCASE_ITEM = "+ New showcase…"
 _session_showcase_id = None
 
-from text_format import plural
-from image_cache import back_image_source
+from core.text_format import plural
+from core.image_cache import back_image_source
 from models import showcases
 from models.card import Copies, Printing
 from ui.components.image_tile import make_placeholder

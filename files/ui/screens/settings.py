@@ -13,9 +13,9 @@ from PySide6.QtWidgets import (
     QStackedWidget, QPlainTextEdit, QTextBrowser, QScrollArea,
 )
 
-import moxfield
-import paths
-import sync_log
+from services import moxfield
+from core import paths
+from core import sync_log
 from ui.components.section_card import SectionCard, add_page_header
 from ui.components.artist_proofs_panel import ArtistProofsPanel
 from ui.search_help import SEARCH_HELP_HTML

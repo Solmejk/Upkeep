@@ -20,10 +20,10 @@ import io
 from datetime import datetime, timezone
 from pathlib import Path
 
-import cache_io
-import paths
-import scryfall
-from text_format import plural
+from core import cache_io
+from core import paths
+from services import scryfall
+from core.text_format import plural
 
 REQUIRED = ("Count", "Name", "Edition", "Collector Number")
 

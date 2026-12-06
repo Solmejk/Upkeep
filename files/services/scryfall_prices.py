@@ -24,10 +24,10 @@ the collection cache clears it too.
 
 from datetime import date
 
-import cache_io
-import paths
-import progress
-import scryfall
+from core import cache_io
+from core import paths
+from core import progress
+from services import scryfall
 from models.card import copies_of
 
 PRICE_KEYS = ("eur", "eur_foil", "usd", "usd_foil")

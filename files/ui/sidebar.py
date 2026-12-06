@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QListWidget, QListWidgetItem, QPushButton, QLabel, QProgressBar,
 )
 
-from image_cache import get_image_path
+from core.image_cache import get_image_path
 from ui.components.clickable_label import ClickableLabel
 from ui.components.image_tile import make_placeholder
 

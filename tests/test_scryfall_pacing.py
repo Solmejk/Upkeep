@@ -3,7 +3,7 @@
 
 import time
 
-import scryfall
+from services import scryfall
 
 
 class _Response:

@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 pytest.importorskip("PySide6.QtNetwork")
-import single_instance  # noqa: E402
+from core import single_instance  # noqa: E402
 
 FILES = Path(__file__).resolve().parent.parent / "files"
 
@@ -19,7 +19,7 @@ CHILD = textwrap.dedent("""
     import sys
     sys.path.insert(0, sys.argv[1])
     from PySide6.QtCore import QCoreApplication, QTimer
-    import single_instance
+    from core import single_instance
     app = QCoreApplication([])
     assert single_instance.acquire(sys.argv[2]) is not None
     def shown():

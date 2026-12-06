@@ -2,11 +2,11 @@
 fetched fresh — see load() for the two modes.
 """
 
-import cache_io
-import moxfield
-import paths
-import progress
-import scryfall_prices
+from core import cache_io
+from services import moxfield
+from core import paths
+from core import progress
+from services import scryfall_prices
 from models.card import Copies, copies_of
 
 

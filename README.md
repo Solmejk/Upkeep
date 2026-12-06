@@ -135,7 +135,7 @@ The **downloaded app** keeps everything in `%APPDATA%\Upkeep`; **running from so
 To move from running the source to the downloaded app (or back), copy the `data/` folder across — the cache refills itself.
 
 ### Moxfield and Scryfall
-- **Moxfield:** your profile, collection and decks, plus other players' public deck lists for the Game Tracker. Data is fetched only when you log in or refresh, and cached in between. Moxfield's terms for Upkeep's access, all enforced in `moxfield.py`:
+- **Moxfield:** your profile, collection and decks, plus other players' public deck lists for the Game Tracker. Data is fetched only when you log in or refresh, and cached in between. Moxfield's terms for Upkeep's access, all enforced in `services/moxfield.py`:
   - its private user-agent, kept secret (Settings → Moxfield access; never in the code or the build);
   - **at most 1 request per second**, one at a time, across the whole app (Upkeep waits 1.5 s between requests, a deliberate safety margin);
   - a "too many requests" (429) or refused (403) answer pauses *all* Moxfield requests for 10 minutes instead of retrying, even across a restart;
@@ -154,18 +154,25 @@ To move from running the source to the downloaded app (or back), copy the `data/
 ```
 files/
 ├── main.py                entry point (--self-test checks a build)
-├── self_test.py           the build check: bundled files + libraries
-├── app.py, session.py     app state and the logged-in user
-├── paths.py               all file locations
-├── moxfield.py            every Moxfield request (user-agent, 1/s limit, pauses)
-├── scryfall.py            every Scryfall request (search, prices, printings)
-├── image_cache.py         every image download (cached on disk)
-├── scryfall_prices.py, sync.py, sync_log.py          refreshing from Moxfield / Scryfall
-├── cardmarket.py          Cardmarket PDF → purchase (+ Moxfield export)
-├── token_print.py         token sheets (.docx)
-├── card_search.py, card_sort.py, deck_stats.py, ...  search, sorting, deck stats
-├── availability.py        which of a deck's cards you own / have free
-├── text_format.py         "3 cards", "€1,234.50" — the same everywhere
+├── app.py                 app state and the logged-in user
+├── services/              talking to outside services
+│   ├── moxfield.py        every Moxfield request (user-agent, 1/s limit, pauses)
+│   ├── scryfall.py        every Scryfall request (search, prices, printings)
+│   ├── scryfall_prices.py, sync.py   refreshing from Moxfield / Scryfall
+│   └── updater.py, secret_store.py, rate_limit.py
+├── importers/             files in and out
+│   ├── cardmarket.py      Cardmarket PDF → purchase (+ Moxfield export)
+│   ├── collection_import.py   Moxfield collection CSV → collection
+│   └── token_print.py     token sheets (.docx)
+├── logic/                 card features that aren't screens
+│   ├── availability.py    which of a deck's cards you own / have free
+│   └── card_search.py, card_sort.py, deck_stats.py, daily_commander.py
+├── core/                  app plumbing
+│   ├── paths.py           all file locations
+│   ├── image_cache.py     every image download (cached on disk)
+│   ├── self_test.py       the build check: bundled files + libraries
+│   ├── text_format.py     "3 cards", "€1,234.50" — the same everywhere
+│   └── session.py, session_log.py, sync_log.py, cache_io.py, version.py, ...
 ├── models/                card.py (Printing, Copies: what a card is),
 │   │                      collection, decks, purchases, card tags,
 │   │                      value / price history, ...

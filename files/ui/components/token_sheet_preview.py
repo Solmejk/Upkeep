@@ -9,7 +9,7 @@ from PySide6.QtCore import Qt, QPointF, QRectF
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen, QPixmap, QTransform
 from PySide6.QtWidgets import QWidget
 
-import token_print as tp
+from importers import token_print as tp
 from ui.image_loader import ImageLoader
 from ui import theme
 from models.card import as_copies

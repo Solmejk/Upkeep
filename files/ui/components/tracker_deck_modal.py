@@ -12,7 +12,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout
 
 from models import game_tracker as gt
-from text_format import plural
+from core.text_format import plural
 from ui.components.tracker_popout import TrackerPopout
 from ui.theme import LOSS, MUTED, WIN
 

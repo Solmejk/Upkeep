@@ -3,8 +3,8 @@ release data (requests.get is replaced — no network)."""
 
 import pytest
 
-import updater
-from updater import Release, is_newer, parse_version
+from services import updater
+from services.updater import Release, is_newer, parse_version
 
 
 def release(version, **kw):

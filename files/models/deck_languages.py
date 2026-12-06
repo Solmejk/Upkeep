@@ -8,9 +8,9 @@ Answers are stored per deck in paths.DECK_LANGUAGES_PATH (user data, not
 cache): {deck_id: {"set|cn|finish": {language: copies}}}.
 """
 
-import cache_io
-import paths
-from languages import DEFAULT_LANGUAGE
+from core import cache_io
+from core import paths
+from core.languages import DEFAULT_LANGUAGE
 from models.card import Copies, as_copies, copies_of
 from models.deck import SOURCE_MOXFIELD
 

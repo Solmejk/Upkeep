@@ -20,7 +20,7 @@ from docx import Document
 from docx.shared import Mm, Pt
 from PIL import Image, ImageDraw
 
-from image_cache import get_original_image_path
+from core.image_cache import get_original_image_path
 from models.card import as_copies
 
 # A real Magic card is 2.5 x 3.5 inches = 63.5 x 88.9 mm (not the rounded

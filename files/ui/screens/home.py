@@ -12,9 +12,9 @@ from urllib.parse import quote
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QFrame
 
-import daily_commander
+from logic import daily_commander
 from app import MTGApp
-from text_format import plural
+from core.text_format import plural
 from models import game_tracker as gt
 from ui.components.clickable_label import ClickableLabel
 from ui.components.image_tile import ImageTile

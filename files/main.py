@@ -8,7 +8,7 @@ instead — see self_test.py).
 import sys
 from pathlib import Path
 
-import paths
+from core import paths
 
 
 def load_stylesheet(path: Path) -> str:
@@ -27,7 +27,7 @@ def main():
     from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QApplication
 
-    import session
+    from core import session
     from app import MTGApp
     from ui.main_window import MainWindow
 
@@ -42,7 +42,7 @@ def main():
     window = MainWindow(mtg_app)
     window.showMaximized()
     # a later start of Upkeep brings this window forward (single_instance.py)
-    import single_instance
+    from core import single_instance
     window._show_requests = single_instance.ShowRequests(lambda: single_instance.bring_to_front(window), parent=window)
 
     def _shutdown():
@@ -60,12 +60,12 @@ def main():
 
 if __name__ == "__main__":
     if "--self-test" in sys.argv:  # check a build without opening a window — see self_test.py
-        import self_test
+        from core import self_test
         sys.exit(self_test.run())
     # Only one Upkeep at a time — Moxfield's 1 request/second covers them
     # all (single_instance.py). Checked before the session log starts, so a
     # second start doesn't rotate the running Upkeep's log.
-    import single_instance
+    from core import single_instance
     if single_instance.acquire() is None:
         if not single_instance.notify_running():
             from PySide6.QtWidgets import QApplication, QMessageBox
@@ -77,6 +77,6 @@ if __name__ == "__main__":
         sys.exit(0)
     # your folder (files/ from source, %APPDATA% for the .exe) — see paths.py
     paths.USER_ROOT.mkdir(parents=True, exist_ok=True)
-    import session_log
+    from core import session_log
     session_log.start()  # logs/current.log (+ previous.log) — see session_log.py
     main()

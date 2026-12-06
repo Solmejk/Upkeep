@@ -11,7 +11,7 @@ from PySide6.QtCore import Qt, QRectF, QPointF
 from PySide6.QtGui import QPainter, QColor, QPainterPath, QFont
 from PySide6.QtWidgets import QWidget, QToolTip
 
-from text_format import plural
+from core.text_format import plural
 from ui import theme
 
 BAR_COLOR = QColor(theme.ACCENT)        # app accent

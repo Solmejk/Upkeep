@@ -11,8 +11,8 @@ from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QFileDialog, QFrame, QCheckBox,
 )
 
-import scryfall
-from image_cache import get_image_path, get_original_image_path
+from services import scryfall
+from core.image_cache import get_image_path, get_original_image_path
 from models import artist_proofs
 from models.card import Printing
 

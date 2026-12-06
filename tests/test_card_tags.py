@@ -2,8 +2,8 @@
 
 import pytest
 
-import card_search
-import paths
+from logic import card_search
+from core import paths
 from conftest import make_entry
 from models import card_tags
 

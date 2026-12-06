@@ -25,8 +25,8 @@ from pathlib import Path
 
 import requests
 
-import paths
-from version import VERSION
+from core import paths
+from core.version import VERSION
 
 REPO = "Solmejk/Upkeep"
 LATEST_URL = f"https://api.github.com/repos/{REPO}/releases/latest"

@@ -7,8 +7,8 @@ popup of a deck's token.
 
 from PySide6.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton
 
-import scryfall
-from text_format import plural
+from services import scryfall
+from core.text_format import plural
 from models import token_printings
 from ui.background import run_in_background
 from ui.components.card_grid_view import CardGridView

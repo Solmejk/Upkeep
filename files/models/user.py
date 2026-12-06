@@ -3,10 +3,10 @@ Composes Collection and Deck — loading a User cascades into loading
 (cache-only, or force-fetching) all three.
 """
 
-import cache_io
-import moxfield
-import paths
-import progress
+from core import cache_io
+from services import moxfield
+from core import paths
+from core import progress
 from models.collection import Collection
 from models.deck import Deck, SOURCE_MOXFIELD
 

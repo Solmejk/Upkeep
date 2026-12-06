@@ -8,7 +8,7 @@ resulting predicate; the screen decides what to filter with it.
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import QWidget, QHBoxLayout, QVBoxLayout, QLabel, QLineEdit, QSizePolicy
 
-import card_search
+from logic import card_search
 
 ERROR_COLOR = "#e06c6c"
 

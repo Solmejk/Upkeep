@@ -2,7 +2,7 @@
 
 import datetime
 
-import daily_commander
+from logic import daily_commander
 
 
 def _entry(name, type_line, quantity=1, set_code="abc"):

@@ -12,7 +12,7 @@ from datetime import date
 from PySide6.QtCore import Qt, QPointF, QRectF
 from PySide6.QtGui import QPainter, QColor, QPen, QPainterPath, QFontMetrics
 from PySide6.QtWidgets import QWidget
-from text_format import euro, plural
+from core.text_format import euro, plural
 from ui import theme
 
 LINE_COLOR = QColor(theme.ACCENT)   # app accent

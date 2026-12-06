@@ -1,7 +1,7 @@
 """card_sort (the Sort menus) and printing keys (matching exact owned
 copies — Copies.printing_key)."""
 
-import card_sort
+from logic import card_sort
 from conftest import make_entry
 from models.card import Copies
 

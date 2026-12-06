@@ -33,7 +33,7 @@ loading, saving, players and games), elo.py (ratings), stats.py
 game_tracker as gt`.
 """
 
-import moxfield
+from services import moxfield
 
 from .data import (
     DECK_CUSTOM, DECK_LOCAL, DECK_MOXFIELD, ELO_K, ELO_START, FILE_VERSION, GUEST, MAX_PLAYERS,

@@ -16,8 +16,8 @@ from PySide6.QtWidgets import (
 from datetime import date
 from pathlib import Path
 
-import cardmarket
-from text_format import euro, plural
+from importers import cardmarket
+from core.text_format import euro, plural
 from models import purchases
 from models.card import Copies
 from ui.components.section_card import back_button

@@ -50,7 +50,7 @@ Name: "{autoprograms}\Upkeep"; Filename: "{app}\Upkeep.exe"
 Name: "{autodesktop}\Upkeep"; Filename: "{app}\Upkeep.exe"; Tasks: desktopicon
 
 [Run]
-; Not skipped when silent: the in-app updater (files/updater.py) runs this
+; Not skipped when silent: the in-app updater (files/services/updater.py) runs this
 ; Setup with /SILENT after closing Upkeep, and this reopens the new version.
 Filename: "{app}\Upkeep.exe"; Description: "{cm:LaunchProgram,Upkeep}"; Flags: nowait postinstall
 

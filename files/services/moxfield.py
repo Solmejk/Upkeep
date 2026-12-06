@@ -28,10 +28,10 @@ import time
 
 import requests
 
-import cache_io
-import paths
-import secret_store
-from rate_limit import RateLimiter
+from core import cache_io
+from core import paths
+from services import secret_store
+from services.rate_limit import RateLimiter
 
 API_BASE = "https://api2.moxfield.com"
 

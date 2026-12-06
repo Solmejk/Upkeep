@@ -10,7 +10,7 @@ import sys
 import time
 from datetime import datetime
 
-import paths
+from core import paths
 
 MAX_LINES = 500  # older lines are dropped so the file stays small
 

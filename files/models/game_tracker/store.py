@@ -9,8 +9,8 @@ from dataclasses import asdict
 from datetime import date
 from pathlib import Path
 
-import cache_io
-import paths
+from core import cache_io
+from core import paths
 
 from . import stats
 from .data import (

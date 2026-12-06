@@ -10,9 +10,9 @@ from pathlib import Path
 import requests
 
 from models import artist_proofs
-import scryfall
-from paths import IMAGES_DIR as CACHE_DIR
-from scryfall import HEADERS  # also used for non-Scryfall images (e.g. Moxfield profile pics) — Scryfall's User-Agent requirement is the strictest, so it works everywhere
+from services import scryfall
+from core.paths import IMAGES_DIR as CACHE_DIR
+from services.scryfall import HEADERS  # also used for non-Scryfall images (e.g. Moxfield profile pics) — Scryfall's User-Agent requirement is the strictest, so it works everywhere
 
 
 def get_image_path(url: str, name: str) -> Path | None:

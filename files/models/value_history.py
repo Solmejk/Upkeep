@@ -14,8 +14,8 @@ touches it — clearing the collection cache mustn't erase the history).
 
 from datetime import date
 
-import cache_io
-import paths
+from core import cache_io
+from core import paths
 from models.card import copies_of
 
 

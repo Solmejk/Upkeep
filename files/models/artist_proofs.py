@@ -19,9 +19,9 @@ import shutil
 import threading
 from pathlib import Path
 
-import cache_io
-import paths
-import scryfall
+from core import cache_io
+from core import paths
+from services import scryfall
 
 _lock = threading.Lock()  # image loads run on worker threads
 _by_cache_name = None  # cache name -> Path, built lazily from the index

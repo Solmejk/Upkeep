@@ -4,7 +4,7 @@ no real waiting."""
 
 import pytest
 
-import scryfall
+from services import scryfall
 
 
 class Response:

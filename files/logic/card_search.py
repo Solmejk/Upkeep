@@ -18,7 +18,7 @@ anything it can't parse, so the UI can show it next to the search box.
 import re
 from functools import cached_property
 
-from languages import language_name
+from core.languages import language_name
 from models import artist_proofs, card_tags
 from models.card import ETCHED, as_copies
 
