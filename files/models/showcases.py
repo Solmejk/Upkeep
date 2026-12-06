@@ -18,8 +18,7 @@ import uuid
 
 import cache_io
 import paths
-from languages import entry_language
-from printing import entry_printing_key, printing_key
+from models.card import Copies, as_copies, copies_of
 
 
 def load() -> list[dict]:
@@ -35,27 +34,27 @@ def new_showcase(name: str) -> dict:
             "flippable": False, "default": False}
 
 
-def card_ref(entry: dict) -> dict:
-    """A collection entry -> the ref stored in a showcase."""
-    card = entry["card"]
-    finish = entry_printing_key(entry)[2]
+def card_ref(entry) -> dict:
+    """A collection entry (Copies) -> the ref stored in a showcase."""
+    c = as_copies(entry)
     return {
-        "name": card["name"],
-        "set": card.get("set", ""),
-        "cn": card.get("cn", ""),
-        "finish": finish,
-        "language": entry_language(entry),
-        "scryfall_id": card.get("scryfall_id", ""),
+        "name": c.name,
+        "set": c.set_code,
+        "cn": c.cn,
+        "finish": c.finish,
+        "language": c.language,
+        "scryfall_id": c.printing.scryfall_id,
     }
 
 
 def ref_key(ref: dict) -> tuple:
-    """(set, cn, finish) — one showcase holds each version once."""
-    return printing_key(ref["set"], ref["cn"], ref["finish"] == "foil", ref["finish"])[:3]
+    """(set, cn, finish) — one showcase holds each version once. (A ref
+    is flat set/cn/finish/language, which Copies reads as it is.)"""
+    return Copies(ref).printing_key[:3]
 
 
-def entry_for_ref(ref: dict, collection_entries: list):
+def entry_for_ref(ref: dict, collection_entries: list) -> Copies | None:
     """The collection entry for a ref's version (any language), or None
     if it's no longer in the collection."""
     key = ref_key(ref)
-    return next((e for e in collection_entries if entry_printing_key(e)[:3] == key), None)
+    return next((c for c in copies_of(collection_entries) if c.printing_key[:3] == key), None)

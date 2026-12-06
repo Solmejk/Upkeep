@@ -8,6 +8,7 @@ import cache_io
 import moxfield
 import paths
 import scryfall
+from models.card import Copies, copies_of
 from models.deck_state import is_active, set_active
 
 # Where a deck comes from — stored as "source" in every deck file. Plain
@@ -21,6 +22,22 @@ SOURCE_MOXFIELD = "moxfield"
 # app re-fetches it. 2: each card keeps Moxfield's full card object.
 # 3: every deck file carries its "source" (SOURCE_*).
 CACHE_VERSION = 5  # 4: tokens, 5: token ids (default printings)
+
+
+class DeckToken(Copies):
+    """A token (or emblem) a deck's cards make — see Deck._trim_tokens.
+    Flat: the dictionary is its own printing."""
+
+    @property
+    def token_id(self) -> str:
+        """Moxfield's id for the token itself — the same for every printing
+        of it (keys its default printing, models.token_printings)."""
+        return self.raw.get("uid", "")
+
+    @property
+    def made_by(self) -> list[str]:
+        """Names of the deck's cards that make it."""
+        return list(self.raw.get("made_by") or [])
 
 class Deck:
     def __init__(self, deck_id, name, source=SOURCE_MOXFIELD):
@@ -41,11 +58,11 @@ class Deck:
         self._outdated = False
 
     @property
-    def cards(self):
-        """Card dicts: flat name/set/cn/quantity/price/image_url/type_line
-        (what the screens use), plus "card" — Moxfield's full card object
-        (oracle text, cmc, colors, legalities, ...; same shape as a
-        collection entry's "card") — and the entry's isFoil/finish."""
+    def cards(self) -> list[Copies]:
+        """The deck's cards, as Copies (see models.card). Each wraps a
+        dict with flat name/set/cn/quantity/price/image_url/type_line, the
+        entry's isFoil/finish, and "card" — Moxfield's full card object,
+        the Copies' printing. Their language: see models.deck_languages."""
         return self._cards
 
     @property
@@ -81,14 +98,15 @@ class Deck:
         return self._name
 
     @property
-    def tokens(self):
+    def tokens(self) -> list[DeckToken]:
         """Tokens / emblems the deck's cards make (Moxfield decks only —
         see _trim_tokens): flat name/set/cn/image_url/type_line/price
-        dicts plus "made_by" (names of the deck cards that create it)."""
+        dicts plus "made_by" (names of the deck cards that create it), as
+        DeckToken."""
         return self._tokens
 
     @property
-    def commanders(self):
+    def commanders(self) -> list[Copies]:
         """Subset of `cards` that are commanders (also present in the
         main `cards` list, not a separate pool)."""
         return self._commanders
@@ -124,9 +142,9 @@ class Deck:
 
         self._name = data["name"]
         self._format = data.get("format", "")
-        self._commanders = data["commanders"]
-        self._cards = data["cards"]
-        self._tokens = data.get("tokens", [])  # Moxfield decks (cache v4+) only
+        self._commanders = copies_of(data["commanders"])
+        self._cards = copies_of(data["cards"])
+        self._tokens = [DeckToken(t) for t in data.get("tokens", [])]  # Moxfield decks (cache v4+) only
         self._total_cards = data["total_cards"]
         self._value = data["value"]
         self._source = data.get("source", SOURCE_MOXFIELD)
@@ -145,10 +163,10 @@ class Deck:
     def commander_art(self) -> tuple[str, str] | None:
         """(image url, image cache name) of the first commander's card, or
         None if the deck has no commander (or isn't loaded yet)."""
-        commander = self._commanders[0] if self._commanders else None
-        if not commander or not commander.get("image_url"):
+        commander = self._commanders[0].printing if self._commanders else None
+        if commander is None or not commander.image_url:
             return None
-        return commander["image_url"], scryfall.card_image_cache_name(commander)
+        return commander.image_url, commander.image_cache_name
 
     @staticmethod
     def _trim_raw_deck(raw: dict) -> dict:

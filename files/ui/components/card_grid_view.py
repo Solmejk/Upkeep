@@ -15,13 +15,12 @@ from PySide6.QtWidgets import (
     QListView, QStyledItemDelegate, QStyle, QStyleOptionViewItem,
 )
 
-import card_sort
 import scryfall
 from text_format import search_results
-from languages import entry_language
 from ui.image_loader import ImageLoader
 from ui.components.image_tile import make_placeholder, paint_tint_overlay
 from ui import theme
+from models.card import FOIL, as_copies
 
 
 CELL_WIDTH = 140  # default; CardGridView(cell_width=...) overrides it
@@ -42,8 +41,8 @@ class CollectionModel(QAbstractListModel):
     predicate — see card_search / ui.components.search_box)."""
 
     def __init__(self, cards: list, parent=None):
-        """cards: raw Moxfield collection entries (list of {"quantity":
-        int, "card": {...}, ...})."""
+        """cards: the tiles to show — Copies (collection entries / tiles,
+        purchase lines), or dictionaries Copies can read."""
         super().__init__(parent)
         self._all_cards = cards
         self._filtered = cards
@@ -56,11 +55,11 @@ class CollectionModel(QAbstractListModel):
 
     def filtered_copies(self) -> int:
         """Copies the shown rows stand for (their quantities summed)."""
-        return sum(entry.get("quantity", 1) for entry in self._filtered)
+        return sum(as_copies(entry).quantity for entry in self._filtered)
 
     def data(self, index: QModelIndex, role: int = Qt.DisplayRole):
-        """Qt model API: Qt.UserRole returns the full entry dict (what
-        the delegate paints from); Qt.DisplayRole returns just the card
+        """Qt model API: Qt.UserRole returns the entry itself (what the
+        delegate paints from); Qt.DisplayRole returns just the card
         name (used for accessibility/sorting, not painted directly)."""
         if not index.isValid() or index.row() >= len(self._filtered):
             return None
@@ -69,7 +68,7 @@ class CollectionModel(QAbstractListModel):
             # Return the full entry; the delegate / consumers decode it
             return entry
         if role == Qt.DisplayRole:
-            return entry["card"]["name"]
+            return as_copies(entry).name
         return None
 
     def setFilter(self, predicate):
@@ -118,8 +117,11 @@ class CardThumbnailDelegate(QStyledItemDelegate):
         entry = index.data(Qt.UserRole)
         if entry is None:
             return
-        
-        token = scryfall.card_key(entry["card"])
+        copies = as_copies(entry)
+        card = copies.printing
+        foil = copies.finish == FOIL
+
+        token = card.key
         rect = option.rect
         
         # Compute paint positions
@@ -134,7 +136,7 @@ class CardThumbnailDelegate(QStyledItemDelegate):
         painter.drawPixmap(x, img_y, pixmap)
 
         # Foil tint — a very slight translucent purple-to-yellow fade, rounded to match the image
-        if entry.get("isFoil"):
+        if foil:
             color = QColor(FOIL_COLOR)
             color.setAlpha(FOIL_ALPHA)
             color2 = QColor(FOIL_COLOR2)
@@ -173,10 +175,10 @@ class CardThumbnailDelegate(QStyledItemDelegate):
         font.setPointSize(9)
         painter.setFont(font)
         
-        quantity = entry["quantity"]
+        quantity = copies.quantity
         qty_prefix = f"{quantity}x " if quantity > 1 else ""
-        foil_prefix = "F  " if entry.get("isFoil") else ""
-        caption = f"{qty_prefix}{foil_prefix}{entry['card']['name']}"
+        foil_prefix = "F  " if foil else ""
+        caption = f"{qty_prefix}{foil_prefix}{card.name}"
         metrics = QFontMetrics(font)
         elided = metrics.elidedText(caption, Qt.ElideRight, self.cell_width)
         caption_rect = QRect(img_x, caption_y, self.cell_width, CAPTION_HEIGHT)
@@ -202,13 +204,13 @@ class CardThumbnailDelegate(QStyledItemDelegate):
         
         # Trigger an image load if we haven't yet
         if token not in self._pixmap_cache and token not in self._requested:
-            url = scryfall.image_url(entry["card"].get("scryfall_id", ""))
+            url = scryfall.image_url(card.scryfall_id)
             if url:
                 self._requested.add(token)
                 ImageLoader.instance().submit(
                     token=(token, self.cell_width),
                     url=url,
-                    cache_name=scryfall.card_image_cache_name(entry["card"]),
+                    cache_name=card.image_cache_name,
                     width=self.cell_width,
                     height=self.image_height,
                     radius=IMAGE_RADIUS,
@@ -242,9 +244,8 @@ class CardThumbnailDelegate(QStyledItemDelegate):
 class CardGridView(QListView):
     """Virtualized icon-grid view backed by a CollectionModel."""
     
-    card_clicked = Signal(dict)  # emitted with a flat card payload dict on click
-    entry_clicked = Signal(dict)  # emitted with the raw collection entry on click
-    entry_menu_requested = Signal(dict, QPoint)  # right-click: raw entry + global position
+    card_clicked = Signal(object)  # a tile was clicked: its Copies
+    entry_menu_requested = Signal(object, QPoint)  # right-click: raw entry + global position
 
     def __init__(self, parent=None, cell_width: int = CELL_WIDTH, tint_fn=None):
         """cell_width: width of each card cell in pixels (height follows
@@ -309,30 +310,7 @@ class CardGridView(QListView):
             self.entry_menu_requested.emit(entry, event.globalPos())
 
     def _on_clicked(self, index: QModelIndex):
-        """Qt view signal handler: reshapes the raw collection entry at
-        `index` into the flat dict CardModal.show_card expects, and
-        emits card_clicked."""
+        """Qt view signal handler: emits card_clicked with the clicked tile."""
         entry = index.data(Qt.UserRole)
-        if entry is None:
-            return
-        self.entry_clicked.emit(entry)
-        self.card_clicked.emit(entry_payload(entry))
-
-
-def entry_payload(entry: dict) -> dict:
-    """A collection entry reshaped into the flat dict CardModal.show_card
-    expects (also used by the Collection screen's movers)."""
-    card = entry["card"]
-    return {
-        "name": card["name"],
-        "scryfall_id": card.get("scryfall_id", ""),  # the popup's price history
-        "set": card.get("set", ""),
-        "cn": card.get("cn", ""),
-        "quantity": entry["quantity"],
-        "price": card_sort.copy_price(entry) or 0,  # foil price for foils, like the Sort menu
-        "image_url": scryfall.image_url(card.get("scryfall_id", "")),
-        "isFoil": entry.get("isFoil", False),
-        "finish": entry.get("finish", ""),
-        "language": entry_language(entry),
-        "languages": entry.get("languages"),  # Collection screen: {code: copies}
-    }
+        if entry is not None:
+            self.card_clicked.emit(entry)

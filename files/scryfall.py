@@ -1,6 +1,7 @@
 """Scryfall image URL / cache-key / pricing helpers, shared across the
 collection grid, deck detail, card modal, and availability check."""
 
+import re
 import sys
 import threading
 import time
@@ -212,6 +213,61 @@ def cards_collection(identifiers: list[dict], on_batch=None) -> list[dict]:
         if on_batch is not None:
             on_batch(cards)
     return found
+
+
+def name_matches(name: str, card: dict) -> bool:
+    """A card name from elsewhere (a CSV, a Cardmarket order) against a
+    Scryfall card, loosely: case, spacing and punctuation don't count
+    ("/" vs "//" included). The full name, any face's name, or just the
+    front half ("Duskwatch Recruiter" for "Duskwatch Recruiter //
+    Krallenhorde Howler") all match."""
+    wanted = _name_key(name)
+    full = card.get("name", "")
+    names = [full, full.split("//")[0]] + [f.get("name", "") for f in card.get("card_faces") or []]
+    return wanted in {_name_key(n) for n in names}
+
+
+def _name_key(name: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", (name or "").lower())
+
+
+def find_cards(items: list, results: list, make_identifier, name_of=lambda item: item["name"],
+               number_needs_name: bool = False):
+    """One round of looking cards up by identifier (cards_collection), for
+    the items that don't have their card yet (results[i] is None) —
+    callers run several rounds, from most to least exact (set + number,
+    then set + name, then name).
+
+    make_identifier(item) -> a Scryfall identifier ({"set", "collector_number"},
+    {"name", "set"} or {"name"}), or None to skip the item this round.
+    Fills in results[i] with the card that fits the identifier: the same
+    set and collector number, else a name match (name_of(item), see
+    name_matches) in the same set if one is given. number_needs_name: a
+    set + number hit also needs the name to match (for numbers guessed
+    from another numbering, like Cardmarket's). Each distinct identifier
+    is asked for once."""
+    todo = {}  # index -> identifier
+    for i, item in enumerate(items):
+        if results[i] is None:
+            identifier = make_identifier(item)
+            if identifier:
+                todo[i] = identifier
+    if not todo:
+        return
+    unique = list({tuple(sorted(d.items())): d for d in todo.values()}.values())
+    found = cards_collection(unique)
+    for i, identifier in todo.items():
+        name = name_of(items[i])
+
+        def fits(card):
+            if "set" in identifier and card.get("set", "").lower() != identifier["set"].lower():
+                return False
+            if "collector_number" in identifier:
+                same_number = card.get("collector_number", "").lower() == identifier["collector_number"].lower()
+                return same_number and (not number_needs_name or name_matches(name, card))
+            return name_matches(name, card)
+
+        results[i] = next((c for c in found if fits(c)), None)
 
 
 CARD_URL = "https://api.scryfall.com/cards/"

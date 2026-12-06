@@ -17,7 +17,6 @@ The CSV's columns (Moxfield writes them all quoted):
 
 import csv
 import io
-import re
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -46,11 +45,6 @@ CONDITIONS = {  # Moxfield's condition names -> the entry codes Moxfield's API u
 
 def _key(text: str) -> str:
     return " ".join((text or "").lower().split())
-
-
-def _name_key(name: str) -> str:
-    """Card names compared loosely: case, spacing and "/" vs "//"."""
-    return re.sub(r"\s*/+\s*", " // ", _key(name))
 
 
 def parse(text: str) -> list[dict]:
@@ -93,44 +87,19 @@ def parse(text: str) -> list[dict]:
 
 def resolve(rows: list[dict]) -> tuple[list[tuple[dict, dict]], list[dict]]:
     """Looks every row's card up on Scryfall. Returns ([(row, scryfall
-    card)], [rows not found]). Three rounds, each only for what's still
-    missing: set + collector number, then set + name, then name alone
-    (Scryfall's current default printing)."""
-    found, todo = [], list(rows)
-    rounds = (
-        (lambda r: {"set": r["set"], "collector_number": r["cn"]} if r["set"] and r["cn"] else None,
-         lambda r, sc: sc.get("set") == r["set"] and sc.get("collector_number", "").lower() == r["cn"].lower()),
-        (lambda r: {"name": r["name"], "set": r["set"]} if r["set"] else None,
-         lambda r, sc: sc.get("set") == r["set"] and _matches(r["name"], sc)),
-        (lambda r: {"name": r["name"]},
-         lambda r, sc: _matches(r["name"], sc)),
-    )
-    for make_identifier, matches in rounds:
-        asked = [(r, make_identifier(r)) for r in todo]
-        identifiers = [ident for _, ident in asked if ident]
-        if not identifiers:
-            continue
-        # one request per distinct identifier (a printing can be on several rows)
-        unique = list({tuple(sorted(i.items())): i for i in identifiers}.values())
-        cards = scryfall.cards_collection(unique)
-        still = []
-        for row, ident in asked:
-            card = next((sc for sc in cards if matches(row, sc)), None) if ident else None
-            if card is None:
-                still.append(row)
-            else:
-                found.append((row, card))
-        todo = still
-        if not todo:
-            break
-    return found, todo
-
-
-def _matches(name: str, sc: dict) -> bool:
-    """A row's name against a Scryfall card: the full name or any face's."""
-    wanted = _name_key(name)
-    names = [sc.get("name", "")] + [f.get("name", "") for f in sc.get("card_faces") or []]
-    return any(_name_key(n) == wanted for n in names) or _name_key(sc.get("name", "")).startswith(wanted + " //")
+    card)], [rows not found]), both in the file's order. Three rounds, each
+    only for what's still missing: set + collector number, then set +
+    name, then name alone (Scryfall's current default printing)."""
+    results = [None] * len(rows)
+    for make_identifier in (
+        lambda r: {"set": r["set"], "collector_number": r["cn"]} if r["set"] and r["cn"] else None,
+        lambda r: {"name": r["name"], "set": r["set"]} if r["set"] else None,
+        lambda r: {"name": r["name"]},
+    ):
+        scryfall.find_cards(rows, results, make_identifier)
+    found = [(row, card) for row, card in zip(rows, results) if card]
+    missing = [row for row, card in zip(rows, results) if not card]
+    return found, missing
 
 
 def entry(row: dict, sc: dict, number: int) -> dict:

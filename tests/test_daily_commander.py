@@ -23,19 +23,19 @@ ENTRIES = [
 
 def test_only_legendary_creatures_by_front_face():
     days = [datetime.date(2026, 1, 1) + datetime.timedelta(n) for n in range(60)]
-    picked = {daily_commander.pick(ENTRIES, d)["card"]["name"] for d in days}
+    picked = {daily_commander.pick(ENTRIES, d).name for d in days}
     assert picked == {"Atraxa, Praetors' Voice", "Brisela, Voice of Nightmares", "Edgar Markov"}
 
 
 def test_same_pick_all_day_and_order_does_not_matter():
     day = datetime.date(2026, 12, 3)
     first = daily_commander.pick(ENTRIES, day)
-    assert daily_commander.pick(list(reversed(ENTRIES)), day)["card"]["name"] == first["card"]["name"]
+    assert daily_commander.pick(list(reversed(ENTRIES)), day).name == first.name
 
 
 def test_printing_with_most_copies_is_shown():
     only_atraxa = ENTRIES[:2]
-    assert daily_commander.pick(only_atraxa, datetime.date(2026, 5, 5))["card"]["set"] == "xyz"
+    assert daily_commander.pick(only_atraxa, datetime.date(2026, 5, 5)).set_code == "xyz"
     assert daily_commander.copies_owned(ENTRIES, "Atraxa, Praetors' Voice") == 4
 
 

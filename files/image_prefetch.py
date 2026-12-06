@@ -25,13 +25,13 @@ def app_images(decks, collection_entries) -> list[tuple[str, str]]:
         if deck.commander_art():
             url, name = deck.commander_art()
             items.setdefault(name, url)
-        for card in deck.cards:
-            if card.get("image_url"):
-                items.setdefault(scryfall.card_image_cache_name(card), card["image_url"])
-    for entry in collection_entries:
-        url = scryfall.image_url(entry["card"].get("scryfall_id", ""))
+        for card in (c.printing for c in deck.cards):
+            if card.image_url:
+                items.setdefault(card.image_cache_name, card.image_url)
+    for card in (c.printing for c in collection_entries):
+        url = scryfall.image_url(card.scryfall_id)
         if url:
-            items.setdefault(scryfall.card_image_cache_name(entry["card"]), url)
+            items.setdefault(card.image_cache_name, url)
     return [(url, name) for name, url in items.items()]
 
 

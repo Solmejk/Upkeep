@@ -9,10 +9,10 @@ from PySide6.QtCore import Qt, QPointF, QRectF
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen, QPixmap, QTransform
 from PySide6.QtWidgets import QWidget
 
-import scryfall
 import token_print as tp
 from ui.image_loader import ImageLoader
 from ui import theme
+from models.card import as_copies
 
 MIN_PAGE_PX_W, MAX_PAGE_PX_W = 300, 640  # page width range — it grows with the window (set_page_width)
 PAGE_GAP = 34             # between pages (room for the "Page n of m" label)
@@ -44,7 +44,7 @@ class TokenSheetPreview(QWidget):
     def set_items(self, tokens_with_counts: list):
         """[(token, copies)] — repaints the pages for these counts."""
         self._slots = [token for token, n in tokens_with_counts for _ in range(max(n, 0))]
-        for token in {scryfall.card_image_cache_name(t): t for t in self._slots}.values():
+        for token in {as_copies(t).printing.image_cache_name: t for t in self._slots}.values():
             self._request_image(token)
         self._resize_for_pages()
         self.update()
@@ -57,13 +57,14 @@ class TokenSheetPreview(QWidget):
         self.setFixedHeight(pages * (self._page_px_h + PAGE_GAP))
 
     # ---------------------------------------------------------- images
-    def _request_image(self, token: dict):
-        name = scryfall.card_image_cache_name(token)
+    def _request_image(self, token):
+        card = as_copies(token).printing
+        name = card.image_cache_name
         if name in self._requested:
             return
         self._requested.add(name)
         w, h = 488, 680  # the normal image's own size — sharp at any preview size
-        ImageLoader.instance().submit(name, token["image_url"], name, w, h, 0, self._on_image_ready)
+        ImageLoader.instance().submit(name, card.image_url, name, w, h, 0, self._on_image_ready)
 
     def _on_image_ready(self, name, image):
         pixmap = QPixmap.fromImage(_square_corners(image)).transformed(QTransform().rotate(90),
@@ -99,14 +100,14 @@ class TokenSheetPreview(QWidget):
                 rect = QRectF((ox + col * tp.IMAGE_WIDTH_MM) * s,
                               top + (oy + row * tp.IMAGE_HEIGHT_MM) * s,
                               tp.IMAGE_WIDTH_MM * s, tp.IMAGE_HEIGHT_MM * s)
-                token = self._slots[i]
-                pixmap = self._pixmaps.get(scryfall.card_image_cache_name(token))
+                card = as_copies(self._slots[i]).printing
+                pixmap = self._pixmaps.get(card.image_cache_name)
                 if pixmap is not None:
                     painter.drawPixmap(rect, pixmap, QRectF(pixmap.rect()))
                 else:
                     painter.fillRect(rect, PLACEHOLDER)
                     painter.setPen(QColor(theme.FAINT))
-                    painter.drawText(rect, Qt.AlignCenter | Qt.TextWordWrap, token["name"])
+                    painter.drawText(rect, Qt.AlignCenter | Qt.TextWordWrap, card.name)
 
             # crop marks (token_print.crop_marks is relative to the printable area)
             painter.setPen(QPen(MARK, max(1.0, tp.MARK_WIDTH_MM * s)))

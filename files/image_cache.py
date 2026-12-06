@@ -28,6 +28,23 @@ def get_image_path(url: str, name: str) -> Path | None:
     return get_original_image_path(url, name)
 
 
+def back_image_source(printing) -> tuple[str, str]:
+    """(url, cache name) of a card's back (a models.card.Printing): its
+    custom back (Settings → Custom card images), else a double-faced
+    card's back face, else the Magic card back. For get_image_path, or
+    ImageLoader.submit."""
+    if printing.back_image_url or artist_proofs.proof_path_for_cache_name(printing.back_cache_name):
+        return printing.back_image_url, printing.back_cache_name
+    return scryfall.MAGIC_BACK_URL, scryfall.MAGIC_BACK_CACHE_NAME
+
+
+def get_back_image_path(printing) -> Path | None:
+    """A card's back image on disk (see back_image_source) — the Magic
+    card back if a back face can't be downloaded."""
+    return (get_image_path(*back_image_source(printing))
+            or get_image_path(scryfall.MAGIC_BACK_URL, scryfall.MAGIC_BACK_CACHE_NAME))
+
+
 def get_original_image_path(url: str, name: str, timeout: int = 10, retries: int = 0) -> Path | None:
     """get_image_path without the custom-image override — the real
     Scryfall image (the card image editor's "original"). timeout /

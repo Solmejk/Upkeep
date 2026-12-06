@@ -9,6 +9,41 @@ entries, so the Collection screen can show a purchase as-is.
 
 import cache_io
 import paths
+from models.card import Copies
+
+
+class PurchaseLine(Copies):
+    """One line of a purchase: copies of a printing, plus what the order
+    says about them. Wraps the stored entry — setting `removed` changes
+    the purchase (save() writes it)."""
+
+    @property
+    def purchase_price(self) -> float:
+        """What one copy cost (EUR)."""
+        return float(self.raw.get("purchasePrice") or 0)
+
+    @property
+    def cardmarket_line(self) -> dict:
+        """The order's own line for these copies (cardmarket.parse_purchase)
+        — Cardmarket's set code, number, condition and language."""
+        return self.raw.get("cardmarket") or {}
+
+    @property
+    def unresolved(self) -> bool:
+        """Scryfall couldn't match the line: no image or price."""
+        return bool(self.raw.get("unresolved"))
+
+    @property
+    def removed(self) -> int:
+        """Copies taken off as not received."""
+        return int(self.raw.get("removed", 0))
+
+    @removed.setter
+    def removed(self, copies: int):
+        if copies:
+            self.raw["removed"] = copies
+        else:
+            self.raw.pop("removed", None)
 
 
 def list_all() -> list:
@@ -43,14 +78,19 @@ def load(purchase_id: str):
     return cache_io.read_json(paths.purchase_path(purchase_id))
 
 
-def received_entries(purchase: dict) -> list:
+def lines(purchase: dict) -> list[PurchaseLine]:
+    """Every line of the purchase as ordered (removed copies included)."""
+    return [PurchaseLine(e) for e in purchase["entries"]]
+
+
+def received_entries(purchase: dict) -> list[PurchaseLine]:
     """The purchase's entries minus cards removed as not received (an
     entry's "removed": copies taken off — see PurchasesScreen). Entries
     with nothing left are dropped; the rest are copies with the reduced
     quantity, so the stored entries keep their original count."""
     received = []
-    for e in purchase["entries"]:
-        left = e["quantity"] - e.get("removed", 0)
+    for line in lines(purchase):
+        left = line.quantity - line.removed
         if left > 0:
-            received.append(e if left == e["quantity"] else {**e, "quantity": left})
+            received.append(line if left == line.quantity else line.with_quantity(left))
     return received

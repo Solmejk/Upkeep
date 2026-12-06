@@ -27,7 +27,7 @@ def tiles(*ids):
 
 
 def name(mover):
-    return mover[0]["card"]["name"] if mover else None
+    return mover[0].name if mover else None
 
 
 def test_ranked_by_value_and_by_percent(history):

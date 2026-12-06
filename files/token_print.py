@@ -20,8 +20,8 @@ from docx import Document
 from docx.shared import Mm, Pt
 from PIL import Image, ImageDraw
 
-import scryfall
 from image_cache import get_original_image_path
+from models.card import as_copies
 
 # A real Magic card is 2.5 x 3.5 inches = 63.5 x 88.9 mm (not the rounded
 # 63 x 88 often quoted — that prints about 1 % small next to a real card).
@@ -73,21 +73,22 @@ def crop_marks(count: int) -> list[tuple[float, float, float, float]]:
     return marks
 
 
-def print_image_url(token: dict) -> str:
+def print_image_url(token) -> str:
     """Scryfall's full-size PNG of the token's printing (front face)."""
-    sid = token.get("scryfall_id")
+    card = as_copies(token).printing
+    sid = card.scryfall_id
     if sid:
         return f"https://cards.scryfall.io/png/front/{sid[0]}/{sid[1]}/{sid}.png"
     # decks cached before token ids were stored: derive it from the normal image
-    return token.get("image_url", "").replace("/normal/", "/png/").replace(".jpg", ".png")
+    return card.image_url.replace("/normal/", "/png/").replace(".jpg", ".png")
 
 
-def print_image_path(token: dict) -> Path | None:
+def print_image_path(token) -> Path | None:
     """Local path of the token's print image, downloading it if needed
     (None if it can't be). These PNGs are ~1.8 MB and the first request
     for one can be slow while Scryfall's servers fetch it, so the download
     gets a longer timeout and two retries."""
-    return get_original_image_path(print_image_url(token), f"print_{scryfall.card_key(token)}",
+    return get_original_image_path(print_image_url(token), f"print_{as_copies(token).printing.key}",
                                    timeout=30, retries=2)
 
 
@@ -102,7 +103,7 @@ def build_document(tokens_with_counts: list, output_path: Path, progress=None) -
             continue
         path = print_image_path(token)
         if path is None:
-            raise RuntimeError(f"Couldn't download the image for {token['name']}.")
+            raise RuntimeError(f"Couldn't download the image for {as_copies(token).name}.")
         images += [path] * copies
 
     doc = Document()

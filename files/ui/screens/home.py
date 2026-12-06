@@ -13,12 +13,9 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QFrame
 
 import daily_commander
-import scryfall
 from app import MTGApp
-from card_fields import front_type
 from text_format import plural
 from models import game_tracker as gt
-from ui.components.card_grid_view import entry_payload
 from ui.components.clickable_label import ClickableLabel
 from ui.components.image_tile import ImageTile
 from ui.theme import elo_color
@@ -138,7 +135,7 @@ class _CommanderOfTheDay(QFrame):
         entries = self._home.app.collection.cards
         day = datetime.date.today()
         entry = daily_commander.pick(entries, day)
-        key = (day, entry["card"]["name"] if entry else None)
+        key = (day, entry.name if entry else None)
         if key == self._shown:
             return
         self._shown = key
@@ -147,13 +144,13 @@ class _CommanderOfTheDay(QFrame):
         if entry is None:
             return
 
-        card = entry["card"]
-        art = ImageTile(scryfall.image_url(card.get("scryfall_id", "")), scryfall.card_image_cache_name(card),
+        card = entry.printing
+        art = ImageTile(card.image_url, card.image_cache_name,
                         "", entry, width=ART_W, height=ART_H, radius=8)
         for caption in art.findChildren(QLabel, "imageTileCaption"):
             caption.hide()
         art.setToolTip("Click for the card")
-        art.clicked.connect(lambda e: self._home.card_clicked.emit(entry_payload(e)))
+        art.clicked.connect(self._home.card_clicked.emit)
         art.request_image_load()
         self._layout.addWidget(art)
 
@@ -164,15 +161,15 @@ class _CommanderOfTheDay(QFrame):
         text.addWidget(heading)
 
         name = ClickableLabel()
-        name.clicked.connect(lambda: self._home.card_clicked.emit(entry_payload(entry)))
+        name.clicked.connect(lambda: self._home.card_clicked.emit(entry))
         name.setTextFormat(Qt.RichText)
         name.setWordWrap(True)
-        name.setText(f"<b style='font-size:26px'>{html.escape(card['name'])}</b>")
+        name.setText(f"<b style='font-size:26px'>{html.escape(entry.name)}</b>")
         name.setToolTip("Click for the card")
         text.addWidget(name)
 
-        details = [front_type(card).strip()]
-        copies = daily_commander.copies_owned(entries, card["name"])
+        details = [entry.printing.front_type.strip()]
+        copies = daily_commander.copies_owned(entries, entry.name)
         details.append(f"{plural(copies, 'copy', 'copies')} owned")
         info = QLabel("<br>".join(html.escape(d) for d in details if d))
         info.setTextFormat(Qt.RichText)
@@ -184,7 +181,7 @@ class _CommanderOfTheDay(QFrame):
 
 
 class HomeScreen(QWidget):
-    card_clicked = Signal(dict)  # a showcase card was clicked — card info popout payload
+    card_clicked = Signal(object)  # a card was clicked (showcase / commander of the day): its Copies
     player_clicked = Signal(str)  # your Elo was clicked (your player id) — player popout
     deck_clicked = Signal(object)  # your best deck was clicked (its key) — deck popout
 

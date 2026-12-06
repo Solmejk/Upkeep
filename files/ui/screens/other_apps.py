@@ -22,7 +22,7 @@ from ui.screens.token_printer import TokenPrinterScreen
 
 
 class OtherAppsScreen(QWidget):
-    card_clicked = Signal(dict)  # forwarded from apps that show clickable cards
+    card_clicked = Signal(object)  # forwarded from apps that show clickable cards
 
     def __init__(self, app):
         super().__init__()

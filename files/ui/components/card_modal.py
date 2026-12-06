@@ -1,19 +1,28 @@
-"""CardModal: the full-size card popout used across the app (Collection,
-Decks/DeckDetail, and Availability screens all open the same instance via
-MainWindow.card_modal). Shows the card art plus, when the clicked card
-carries that data (only the Availability screen's results do), how many
-of each printing you own and which of your decks use it — and the
-printing's price history (models.price_history) when there is one.
+"""CardModal: the card popout — one for the whole app (MainWindow.card_modal),
+the same wherever a card is clicked. Give it the clicked Copies (models.card)
+and it shows the card big, with everything the app knows about it:
+
+    the card's name, set, collector number and price; the copies' language(s)
+    TAGS            your tags on the card (and the tag button to edit them)
+    PRICE_HISTORY   this printing's price over time (models.price_history)
+    OWNED           every printing of the card you own, how many of each
+    USED_IN         your active decks that use the card — and how many of
+                    those are these very copies (availability.decks_using)
+    MADE_BY         for a deck's token: the deck cards that make it
+
+A section only shows when it has something to show. A screen that has no
+use for one switches it off: show_card(copies, hide={USED_IN}) (the deck
+page — every card there is in a deck).
 """
 
 from PySide6.QtCore import Qt, QSize, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QLabel, QPushButton, QScrollArea, QToolButton
 
-import printing
-import scryfall
-from image_cache import get_image_path
-from languages import DEFAULT_LANGUAGE, deck_card_language, language_name
+import availability
+from image_cache import get_back_image_path, get_image_path
+from languages import DEFAULT_LANGUAGE, language_name
+from models.card import Copies, as_copies
 from ui.components.image_tile import round_pixmap
 from ui.components.overlay_modal import OverlayModal
 from ui.components.value_chart import ValueChart
@@ -22,6 +31,7 @@ from paths import ASSETS_DIR
 from text_format import euro
 from ui.icon_utils import tinted_icon
 from ui import theme
+from models.deck import DeckToken
 
 
 CARD_IMG_WIDTH = 360
@@ -49,20 +59,29 @@ MODAL_CONTENT_WIDTH = CARD_IMG_WIDTH + 60
 MODAL_MIN_HEIGHT = 650
 WINDOW_MARGIN = 20
 
+# The popout's sections a screen can switch off — see show_card's hide.
+TAGS = "tags"
+PRICE_HISTORY = "price_history"
+OWNED = "owned"
+USED_IN = "used_in"
+MADE_BY = "made_by"
+
 
 class CardModal(OverlayModal):
-    """Popout showing one card at large size. Call show_card(card) to
+    """Popout showing one card at large size. Call show_card(copies) to
     populate and display it. See OverlayModal for dismissal/resize
     behavior (outside-click, Esc, close button)."""
 
     token_printing_changed = Signal()  # a token's default printing was set / removed
     tags_changed = Signal()  # the shown card's tags were edited (already saved)
 
-    def __init__(self, parent=None):
+    def __init__(self, app, parent=None):
         """Builds the (initially empty/hidden) popout chrome — image slot,
         name/meta labels, a scrollable owned/used-in info area, and a
-        Close button. Content is filled in later by show_card()."""
+        Close button. Content is filled in later by show_card(). app: the
+        MTGApp — the collection and decks the sections are read from."""
         super().__init__(parent)
+        self._app = app
 
         content = QWidget()
         content.setObjectName("cardModalContent")
@@ -122,7 +141,8 @@ class CardModal(OverlayModal):
         self._tag_btn.move(CARD_IMG_WIDTH - FLIP_BUTTON_SIZE - 10, 10 + FLIP_BUTTON_SIZE + 8)
         self._tag_btn.clicked.connect(self._edit_tags)
         self._tag_btn.setStyleSheet(FLIP_BUTTON_STYLE)
-        self._card = None
+        self._copies: Copies | None = None
+        self._hidden = set()  # sections switched off for the shown card
         self._flipped = False
 
         self._name_label = QLabel()
@@ -162,8 +182,6 @@ class CardModal(OverlayModal):
         self._token_printing_btn.clicked.connect(self._choose_token_printing)
         inner_layout.addWidget(self._token_printing_btn, alignment=Qt.AlignCenter)
 
-        # Only populated (and shown) for cards from the availability check —
-        # Collection/DeckDetail cards don't carry this data.
         self._owned_label = QLabel()
         self._owned_label.setObjectName("cardModalMeta")
         self._owned_label.setAlignment(Qt.AlignCenter)
@@ -186,93 +204,87 @@ class CardModal(OverlayModal):
 
         self._init_overlay(content)
 
-    def show_card(self, card: dict):
-        """Populates the popout for `card` and displays it.
-
-        card: a flat dict with at least name/set/cn/price/image_url — the
-        shape produced by Collection/Deck/Availability screens for their
-        clicked-card payloads. If it also carries owned_printings/
-        used_in_decks (only Availability results do), those sections show;
-        otherwise they're hidden.
-        """
-        # Load the image (we have it cached already) — always the front first
-        self._card = card
+    def show_card(self, copies, hide=frozenset()):
+        """Fills the popout for `copies` (Copies, or a dictionary Copies
+        can read) and shows it. hide: sections (TAGS, PRICE_HISTORY, OWNED,
+        USED_IN, MADE_BY) to leave out."""
+        copies = as_copies(copies)
+        card = copies.printing
+        self._copies, self._hidden = copies, set(hide)
         self._flipped = False
         self._flip_btn.setToolTip("Flip to see the back")
-        self._set_image(get_image_path(card.get("image_url", ""), scryfall.card_image_cache_name(card)))
+        self._set_image(self._front_path())  # always the front first
 
-        # Details
-        self._name_label.setText(card["name"])
-        set_code = card.get("set", "").upper()
-        cn = card.get("cn", "")
-        price = card.get("price", 0)
-        self._meta_label.setText(f"{set_code} · #{cn} · {euro(price)}")
-        # the copy's language if the payload says (collection
-        # cards), else the printing's — Moxfield decks don't record it
-        languages = card.get("languages")
-        if languages and len(languages) > 1:
+        self._name_label.setText(copies.name)
+        self._meta_label.setText(f"{card.set_code.upper()} · #{card.cn} · {euro(copies.price() or 0)}")
+        # the copies' language — as the collection records it; Moxfield
+        # decks don't, so theirs are the confirmed ones (deck_languages)
+        languages = copies.languages
+        if len(languages) > 1:
             breakdown = ", ".join(f"{n}x {language_name(code)}" for code, n in languages.items())
             self._language_label.setText(f"Languages: {breakdown}")
         else:
-            self._language_label.setText(f"Language: {language_name(deck_card_language(card))}")
+            self._language_label.setText(f"Language: {language_name(copies.language)}")
 
-        self._token_printing_btn.setVisible(bool(card.get("uid")))  # deck tokens carry a uid
+        self._token_printing_btn.setVisible(isinstance(copies, DeckToken))
         self._show_tags()
 
-        history = price_history.series(card["scryfall_id"], printing.is_foil(card)) if card.get("scryfall_id") else []
+        history = []
+        if PRICE_HISTORY not in self._hidden and card.scryfall_id:
+            history = price_history.series(card.scryfall_id, copies.is_foil)
         self._price_chart.setHistory(history)
         self._price_chart.setVisible(bool(history))
 
-        owned_printings = card.get("owned_printings")
-        if owned_printings:
-            total_owned = sum(p["quantity"] for p in owned_printings)
-            lines = [f"Owned {total_owned}"]
-            lines += [_owned_line(p) for p in owned_printings]
-            self._owned_label.setText("\n".join(lines))
-            self._owned_label.show()
-        else:
-            self._owned_label.hide()
+        owned = [] if OWNED in self._hidden else availability.owned_printings(self._app.collection, copies.name)
+        self._set_section(self._owned_label, [f"Owned {sum(p['quantity'] for p in owned)}"]
+                          + [_owned_line(p) for p in owned] if owned else [])
 
-        used_in_decks = card.get("used_in_decks")
-        if used_in_decks:
-            lines = ["Used in:"]
-            lines += [_used_line(d) for d in used_in_decks]
-            self._used_in_label.setText("\n".join(lines))
-            self._used_in_label.show()
-        elif card.get("made_by"):  # a deck's token: which of its cards create it
-            self._used_in_label.setText("\n".join(["Made by:"] + card["made_by"]))
-            self._used_in_label.show()
-        else:
-            self._used_in_label.hide()
+        used = [] if USED_IN in self._hidden else availability.decks_using(self._app.decks, copies)
+        made_by = copies.made_by if isinstance(copies, DeckToken) and MADE_BY not in self._hidden else []
+        if used:
+            self._set_section(self._used_in_label, ["Used in:"] + [_used_line(u) for u in used])
+        else:  # a token isn't in any deck list — it's made by cards that are
+            self._set_section(self._used_in_label, ["Made by:"] + made_by if made_by else [])
 
         self._show_overlay()  # covers the window first: its height is the limit
         self._resize_to_fit()
         self._scroll.verticalScrollBar().setValue(0)  # each card starts at the top
+
+    @staticmethod
+    def _set_section(label: QLabel, lines: list[str]):
+        """Shows `lines` in `label`, or hides it when there are none."""
+        label.setText("\n".join(lines))
+        label.setVisible(bool(lines))
+
+    def _front_path(self):
+        card = self._copies.printing
+        return get_image_path(card.image_url, card.image_cache_name)
 
     def _choose_token_printing(self):
         """Opens the printing picker for the shown token; after a change,
         shows the token again with its new printing and tells the deck
         screen to refresh."""
         from ui.components.token_printing_dialog import TokenPrintingDialog  # avoids an import cycle
-        if TokenPrintingDialog(self.window(), self._card).exec():
-            self.show_card(token_printings.apply(self._card))
+        if TokenPrintingDialog(self.window(), self._copies).exec():
+            self.show_card(token_printings.apply(self._copies), self._hidden)
             self.token_printing_changed.emit()
 
     def _show_tags(self):
         """The card's tags under its details, and the tag button lit
         (orange) when it has any."""
-        tags = card_tags.tags_for(self._card["name"])
+        tags = card_tags.tags_for(self._copies.name)
+        self._tag_btn.setVisible(TAGS not in self._hidden)
         self._tags_label.setText("Tags: " + " · ".join(tags))
-        self._tags_label.setVisible(bool(tags))
+        self._tags_label.setVisible(bool(tags) and TAGS not in self._hidden)
         self._tag_btn.setIcon(tinted_icon(ASSETS_DIR / "tag.png", theme.ACCENT if tags else theme.TEXT, size=18))
         self._tag_btn.setToolTip("Tags: " + ", ".join(tags) + " — click to edit" if tags else "Add tags")
 
     def _edit_tags(self):
         """Tag button: the tag editor for this card. Saved as you go."""
         from ui.components.tag_dialog import TagDialog
-        if self._card is None:
+        if self._copies is None:
             return
-        dialog = TagDialog(self.window(), self._card["name"])
+        dialog = TagDialog(self.window(), self._copies.name)
         dialog.tags_changed.connect(self._on_tags_changed)
         dialog.exec()
 
@@ -291,20 +303,16 @@ class CardModal(OverlayModal):
 
     def _flip(self):
         """Flip button: front <-> back."""
-        card = self._card
-        if card is None:
+        if self._copies is None:
             return
         self._flipped = not self._flipped
         self._flip_btn.setToolTip("Flip to see the front" if self._flipped else "Flip to see the back")
-        if self._flipped:
-            self._set_image(_back_image_path(card))
-        else:
-            self._set_image(get_image_path(card.get("image_url", ""), scryfall.card_image_cache_name(card)))
+        self._set_image(get_back_image_path(self._copies.printing) if self._flipped else self._front_path())
 
     def resizeEvent(self, event):
         """The window was resized while shown: refit to the new height."""
         super().resizeEvent(event)
-        if self.isVisible() and self._card is not None:
+        if self.isVisible() and self._copies is not None:
             self._resize_to_fit()
 
     def _resize_to_fit(self):
@@ -331,30 +339,15 @@ class CardModal(OverlayModal):
 
 
 def _used_line(use: dict) -> str:
-    """One "Used in" line: "Deck (1x)", or "Deck (1x English)" when the
-    language of the copy is known (Collection cards)."""
-    if use.get("language"):
-        return f"{use['deck_name']} ({use['quantity']}x {language_name(use['language'])})"
-    return f"{use['deck_name']} ({use['quantity']}x)"
-
-
-def _back_image_path(card: dict):
-    """A card's back: its custom back image (Settings → Custom card
-    images), else a double-faced card's back face, else the Magic card back.
-    Single-faced cards have no back-face image on Scryfall, so that lookup
-    just fails and falls through to the card back."""
-    back_name = scryfall.back_cache_name(card)
-    front_url = card.get("image_url", "")
-    back_url = front_url.replace("/normal/front/", "/normal/back/") if "/normal/front/" in front_url else ""
-    if back_name in _NO_BACK_FACE:
-        back_url = ""  # known single-faced: don't ask Scryfall again (still allows a custom back)
-    path = get_image_path(back_url, back_name)  # custom back, or the real back face
-    if path is None and back_url:
-        _NO_BACK_FACE.add(back_name)
-    return path or get_image_path(scryfall.MAGIC_BACK_URL, scryfall.MAGIC_BACK_CACHE_NAME)
-
-
-_NO_BACK_FACE = set()  # back cache names Scryfall had no back-face image for (this session)
+    """One "Used in" line (see availability.decks_using): the deck and how
+    many of these copies it uses — by language when not English — then
+    any copies of another version: "Deck (1x)", "Deck (1x Japanese)",
+    "Deck (2x, other version)", "Deck (1x, +1x other version)"."""
+    parts = [f"{n}x" if language == DEFAULT_LANGUAGE else f"{n}x {language_name(language)}"
+             for language, n in use["this"].items()]
+    if use["other"]:
+        parts.append(f"{'+' if parts else ''}{use['other']}x other version")
+    return f"{use['deck_name']} ({', '.join(parts)})"
 
 
 def _owned_line(printing: dict) -> str:

@@ -23,6 +23,8 @@ from datetime import datetime
 from pathlib import Path
 
 import scryfall
+from models.card import FOIL
+from models.purchases import PurchaseLine
 
 # ---------------------------------------------------------------- settings
 # Cardmarket condition -> (Moxfield CSV condition, Moxfield API condition)
@@ -171,19 +173,6 @@ def cardmarket_set_and_number(cm_set: str, num: str):
 
 # ------------------------------------------------------- Scryfall lookup
 
-def _norm(name: str) -> str:
-    """Name for comparisons: lower-case letters/digits only."""
-    return re.sub(r"[^a-z0-9]", "", name.lower())
-
-
-def _names_match(cm_name: str, card: dict) -> bool:
-    """Cardmarket's name vs a Scryfall card: full name or front face
-    (Cardmarket sometimes lists only the front of a double-faced card)."""
-    want = _norm(cm_name)
-    names = [card.get("name", "")] + [f.get("name", "") for f in card.get("card_faces") or []]
-    return want in {_norm(n) for n in names} or want == _norm(card.get("name", "").split("//")[0])
-
-
 def _cheapest_first(query: str) -> list:
     """Printings matching `query`, cheapest first (one page; [] on errors)."""
     return scryfall.search(query, unique="prints", order="eur", direction="asc", max_pages=1, quiet=True)
@@ -201,39 +190,13 @@ def _promo_printing(line: dict):
     then one that comes in the line's finish (foil / nonfoil). None if
     the card has no promo printing."""
     promos = [c for c in _cheapest_first(f'!"{line["name"]}" is:promo game:paper')
-              if _names_match(line["name"], c)]
+              if scryfall.name_matches(line["name"], c)]
     if not promos:
         return None
     finish = "foil" if line["foil"] else "nonfoil"
     return (next((c for c in promos if c["collector_number"] == line["number"]), None)
             or next((c for c in promos if c.get(finish)), None)
             or promos[0])
-
-
-def _collection_round(lines, guesses, results, make_identifier):
-    """One /cards/collection round: builds an identifier for every
-    still-unresolved line (make_identifier(line, set, number) -> dict or
-    None to skip) and fills in results for the hits."""
-    todo = {}  # index -> identifier
-    for i, (line, (s, n)) in enumerate(zip(lines, guesses)):
-        if results[i] is None:
-            ident = make_identifier(line, s, n)
-            if ident:
-                todo[i] = ident
-    if not todo:
-        return
-    unique = list({tuple(sorted(d.items())): d for d in todo.values()}.values())
-    found = scryfall.cards_collection(unique)
-    by_number = {(c["set"], c["collector_number"]): c for c in found}
-    for i, ident in todo.items():
-        line = lines[i]
-        if "collector_number" in ident:
-            card = by_number.get((ident["set"], ident["collector_number"]))
-        else:
-            card = next((c for c in found if _names_match(line["name"], c)
-                         and ("set" not in ident or c["set"] == ident["set"])), None)
-        if card and _names_match(line["name"], card):
-            results[i] = card
 
 
 def _lookup(lines: list) -> list:
@@ -243,18 +206,21 @@ def _lookup(lines: list) -> list:
     number hit only counts if the name matches too (Cardmarket's
     numbering occasionally differs from Scryfall's)."""
     results = [None] * len(lines)
-    guesses = [cardmarket_set_and_number(l["cm_set"], l["number"]) for l in lines]
+    # (line, (Scryfall set, number) guessed from Cardmarket's)
+    items = [(l, cardmarket_set_and_number(l["cm_set"], l["number"])) for l in lines]
 
-    _collection_round(lines, guesses, results,
-                      lambda l, s, n: {"set": s, "collector_number": n} if s and n else None)
-    _collection_round(lines, guesses, results,
-                      lambda l, s, n: {"name": l["name"], "set": s} if s else None)
+    def find(make_identifier):
+        scryfall.find_cards(items, results, lambda item: make_identifier(item[0], *item[1]),
+                            name_of=lambda item: item[0]["name"], number_needs_name=True)
+
+    find(lambda l, s, n: {"set": s, "collector_number": n} if s and n else None)
+    find(lambda l, s, n: {"name": l["name"], "set": s} if s else None)
     # Promo whose set Scryfall doesn't know (e.g. Cardmarket's "PROM"):
     # without this, the name lookup below picks a regular printing.
     for i, line in enumerate(lines):
         if results[i] is None and _is_promo_set(line["cm_set"]):
             results[i] = _promo_printing(line)
-    _collection_round(lines, guesses, results, lambda l, s, n: {"name": l["name"]})
+    find(lambda l, s, n: {"name": l["name"]})
 
     # A name lookup returns Scryfall's default printing, which can be an
     # online-only one (e.g. Masters Edition IV) with no euro price —
@@ -351,43 +317,48 @@ def import_purchase(pdf: Path) -> dict:
 
 # ------------------------------------------------------- Moxfield export
 
-def _export_set_and_number(entry: dict):
+def _lines(entries: list) -> list[PurchaseLine]:
+    return [e if isinstance(e, PurchaseLine) else PurchaseLine(e) for e in entries]
+
+
+def _export_set_and_number(entry: PurchaseLine):
     """(set, number) for Moxfield: the Scryfall printing when it was
     resolved, else the best guess from Cardmarket's codes."""
-    if not entry.get("unresolved"):
-        return entry["card"]["set"], entry["card"]["cn"]
-    line = entry["cardmarket"]
+    if not entry.unresolved:
+        return entry.set_code, entry.cn
+    line = entry.cardmarket_line
     return cardmarket_set_and_number(line["cm_set"], line["number"])
 
 
 def moxfield_csv(entries: list) -> str:
-    """Moxfield > Collection > Import (CSV) file contents."""
+    """Moxfield > Collection > Import (CSV) file contents. entries: a
+    purchase's lines (PurchaseLine, or the stored dictionaries)."""
     out = io.StringIO()
     w = csv.writer(out, quoting=csv.QUOTE_ALL, lineterminator="\n")
     w.writerow(["Count", "Tradelist Count", "Name", "Edition", "Condition",
                 "Language", "Foil", "Tags", "Last Modified", "Collector Number",
                 "Alter", "Proxy", "Purchase Price"])
-    for e in entries:
-        line = e["cardmarket"]
+    for e in _lines(entries):
+        line = e.cardmarket_line
         edition, number = _export_set_and_number(e)
-        w.writerow([e["quantity"], 0, e["card"]["name"], edition,
+        w.writerow([e.quantity, 0, e.name, edition,
                     CONDITION[line["cm_condition"]][0], LANGUAGE[line["cm_language"]][0],
-                    "foil" if e["isFoil"] else "", "", "", number, "False", "False",
-                    f'{e["purchasePrice"]:.2f}'])
+                    "foil" if e.finish == FOIL else "", "", "", number, "False", "False",
+                    f'{e.purchase_price:.2f}'])
     return out.getvalue()
 
 
 def moxfield_list(entries: list) -> str:
     """Plain decklist text for a Moxfield deck / binder "Import" box."""
     rows = []
-    for e in entries:
+    for e in _lines(entries):
         edition, number = _export_set_and_number(e)
-        row = f'{e["quantity"]} {e["card"]["name"]}'
+        row = f'{e.quantity} {e.name}'
         if edition:
             row += f" ({edition.upper()})"
             if number:
                 row += f" {number}"
-        if e["isFoil"]:
+        if e.finish == FOIL:
             row += " *F*"
         rows.append(row)
     return "\n".join(rows) + "\n"

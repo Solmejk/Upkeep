@@ -7,8 +7,7 @@ number, then nonfoil → foil → etched.
 import re
 import unicodedata
 
-from card_fields import is_land
-from printing import ETCHED, FOIL, NONFOIL, finish_of, is_foil
+from models.card import ETCHED, FOIL, NONFOIL, Copies, copies_of
 
 SORT_NAME = "name"
 SORT_PRICE_DESC = "price_desc"
@@ -31,50 +30,37 @@ def name_key(name: str) -> str:
     return "".join(ch for ch in decomposed if not unicodedata.combining(ch)).lower()
 
 
-def sort_entries(entries: list, mode: str) -> list:
-    """Collection entries sorted per a SORT_LABELS mode (new list)."""
-    by_version = sorted(entries, key=_version_key)  # the tie-break order
+def sort_entries(entries: list, mode: str) -> list[Copies]:
+    """Collection entries (Copies) sorted per a SORT_LABELS mode (new list)."""
+    by_version = sorted(copies_of(entries), key=_version_key)  # the tie-break order
     if mode == SORT_NAME:
         return by_version
     if mode == SORT_COLOR:
         return sorted(by_version, key=_color_group)  # stable: ties keep version order
     # price: an unknown price counts as 0 — it's shown as €0.00, so it
     # sorts with the cheapest cards (first low-high, last high-low)
-    return sorted(by_version, key=lambda e: copy_price(e) or 0, reverse=mode == SORT_PRICE_DESC)
+    return sorted(by_version, key=lambda c: c.price() or 0, reverse=mode == SORT_PRICE_DESC)
 
 
-def copy_price(entry: dict):
-    """EUR price of the copy — the foil price for foil / etched copies
-    when there is one; None if unknown."""
-    prices = entry["card"].get("prices") or {}
-    if is_foil(entry) and prices.get("eur_foil"):
-        return prices["eur_foil"]
-    return prices.get("eur")
-
-
-def _version_key(entry: dict) -> tuple:
-    card = entry["card"]
-    cn = str(card.get("cn", ""))
-    digits = re.match(r"\d+", cn)
+def _version_key(copies: Copies) -> tuple:
+    card = copies.printing
+    digits = re.match(r"\d+", card.cn)
     return (
-        name_key(card["name"]),
-        card.get("released_at", ""),
+        name_key(card.name),
+        card.released_at,
         int(digits.group()) if digits else 0,
-        cn,
-        FINISH_ORDER[finish_of(entry)],
+        card.cn,
+        FINISH_ORDER[copies.finish],
     )
 
 
-def _color_group(entry: dict) -> int:
+def _color_group(copies: Copies) -> int:
     """W, U, B, R, G (0-4), multicolored (5), colorless (6), lands (7).
     Double-faced cards: colors from both faces, land by the front face."""
-    card = entry["card"]
-    if is_land(card):
+    card = copies.printing
+    if card.is_land:
         return 7
-    colors = set(card.get("colors") or [])
-    for face in card.get("card_faces") or []:
-        colors.update(face.get("colors") or [])
-    colors = {c.upper() for c in colors}
+    colors = set(card.colors)
     if len(colors) > 1:
         return 5
     if len(colors) == 1:

@@ -7,7 +7,6 @@ Both open CardImageEditorDialog (see models.artist_proofs).
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea
 
-import scryfall
 from text_format import plural
 from models import artist_proofs
 from ui.components.card_image_editor import CardImageEditorDialog
@@ -15,6 +14,7 @@ from ui.components.card_picker import CardPickerDialog
 from ui.components.image_tile import ImageTile
 from ui.flow_layout import FlowLayout
 from ui.layout_utils import clear_layout
+from models.card import Printing
 
 TILE_WIDTH = 140
 TILE_HEIGHT = 196
@@ -68,13 +68,13 @@ class ArtistProofsPanel(QWidget):
             else "No edited cards yet — use Edit card to pick one from your collection."
         )
         for proof in edited:
-            card = self._collection_card(proof["set"], proof["cn"]) or {
-                "name": proof["name"], "set": proof["set"], "cn": proof["cn"]}
+            card = self._collection_card(proof["set"], proof["cn"]) or Printing(
+                {"name": proof["name"], "set": proof["set"], "cn": proof["cn"]})  # no longer in the collection
             details = [s for s in ("front", "back") if proof.get(s)]
             details += [label.lower() for flag, label in artist_proofs.FLAGS.items() if proof.get(flag)]
             tile = ImageTile(
-                image_url=scryfall.image_url(card.get("scryfall_id", "")),
-                cache_name=scryfall.card_image_cache_name(card),  # shows the custom front, if any
+                image_url=card.image_url,
+                cache_name=card.image_cache_name,  # shows the custom front, if any
                 caption=" · ".join([proof["name"], *details]),
                 payload=card,
                 width=TILE_WIDTH,
@@ -85,10 +85,11 @@ class ArtistProofsPanel(QWidget):
             tile.load_image()
             self._flow.addWidget(tile)
 
-    def _collection_card(self, set_code: str, cn: str):
+    def _collection_card(self, set_code: str, cn: str) -> Printing | None:
+        """The collection's printing with this set + collector number."""
         for entry in self.app.collection.cards:
-            card = entry["card"]
-            if str(card.get("set", "")).lower() == set_code and str(card.get("cn", "")) == str(cn):
+            card = entry.printing
+            if card.set_code.lower() == set_code and card.cn == str(cn):
                 return card
         return None
 
@@ -96,9 +97,9 @@ class ArtistProofsPanel(QWidget):
         """Edit card: pick a printing from the collection, then edit it."""
         picker = CardPickerDialog(self, self.app, "Edit card", "Click the card you want to give your own images.")
         if picker.exec() == CardPickerDialog.Accepted and picker.picked is not None:
-            self._edit(picker.picked["card"])
+            self._edit(picker.picked.printing)
 
-    def _edit(self, card: dict):
+    def _edit(self, card: Printing):
         if CardImageEditorDialog(self, card).exec() == CardImageEditorDialog.Accepted:
             self.refresh()
             self.proofs_changed.emit()

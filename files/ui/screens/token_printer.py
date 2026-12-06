@@ -16,7 +16,6 @@ from PySide6.QtWidgets import (
 
 import cache_io
 import paths
-import scryfall
 import token_print
 from text_format import plural
 from models import token_printings
@@ -191,7 +190,7 @@ class TokenPrinterScreen(QWidget):
         layout.setContentsMargins(10, 8, 14, 8)
         layout.setSpacing(14)
 
-        thumb = ImageTile(token["image_url"], scryfall.card_image_cache_name(token), "", token,
+        thumb = ImageTile(token.printing.image_url, token.printing.image_cache_name, "", token,
                           width=THUMB_W, height=THUMB_H, radius=4)
         for caption in thumb.findChildren(QLabel, "imageTileCaption"):
             caption.hide()  # the name is beside it — no empty caption space under the image
@@ -201,10 +200,10 @@ class TokenPrinterScreen(QWidget):
         text = QVBoxLayout()  # centred beside the image (stretch above and below)
         text.setSpacing(4)
         text.addStretch()
-        name = QLabel(token["name"])
+        name = QLabel(token.name)
         name.setObjectName("settingsLabel")
         text.addWidget(name)
-        made_by = QLabel("Made by: " + ", ".join(token.get("made_by", [])))
+        made_by = QLabel("Made by: " + ", ".join(token.made_by))
         made_by.setObjectName("settingsDescription")
         made_by.setWordWrap(True)
         text.addWidget(made_by)

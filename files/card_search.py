@@ -1,6 +1,6 @@
 """Scryfall-style card search over the app's own data: collection entries
-and deck cards (both carry Moxfield's full card object under "card",
-plus per-copy fields like quantity/isFoil/finish next to it).
+and deck cards (Copies, or any dictionary Copies can read — see
+models.card).
 
     pred = compile_query('t:creature c:g mv<=3 -o:"draw a card"')
     matches = [entry for entry in entries if pred(entry)]
@@ -18,10 +18,9 @@ anything it can't parse, so the UI can show it next to the search box.
 import re
 from functools import cached_property
 
-import printing
-from card_fields import front_type
 from languages import language_name
 from models import artist_proofs, card_tags
+from models.card import ETCHED, as_copies
 
 
 class SearchError(ValueError):
@@ -53,7 +52,6 @@ FORMATS = {
 FORMAT_ALIASES = {"edh": "commander", "pdh": "paupercommander"}
 
 PERMANENT_TYPES = ("artifact", "creature", "enchantment", "land", "planeswalker", "battle")
-DFC_LAYOUTS = {"transform", "modal_dfc", "meld", "reversible_card"}
 
 # Filters Scryfall has but this data can't answer — explained, not "unknown".
 UNAVAILABLE = {
@@ -85,66 +83,55 @@ class _Value:
 # ------------------------------------------------------------- card view
 
 class _CardView:
-    """Normalized, lazily computed fields for one entry. Handles both the
-    collection/new-deck shape ({"card": {...}, "quantity", "isFoil", ...})
-    and old flat deck cards (name/set/cn/type_line at the top level), and
-    merges double-faced cards' per-face fields (whose top-level oracle
-    text, colors, power etc. are empty)."""
+    """One entry as the filters see it: the copies (`copies`, Copies) and
+    their printing (`card`, Printing), plus the search's own forms of
+    their fields — lower-cased, gathered across a double-faced card's
+    faces, computed once per entry and query."""
 
-    def __init__(self, entry: dict):
-        self.entry = entry
-        self.card = entry.get("card") or entry
-        self.faces = self.card.get("card_faces") or []
-
-    def _gather(self, field) -> list:
-        """Non-empty values of `field` from the card and each face."""
-        values = [self.card.get(field)] + [f.get(field) for f in self.faces]
-        return [v for v in values if v not in (None, "")]
+    def __init__(self, entry):
+        self.copies = as_copies(entry)
+        self.card = self.copies.printing
 
     @cached_property
     def name(self) -> str:
-        return self.card.get("name", "")
+        return self.card.name
 
     @cached_property
     def names(self) -> list[str]:
-        return [self.name] + [f.get("name", "") for f in self.faces]
+        return self.card.names
 
     @cached_property
     def type_line(self) -> str:
-        return self.card.get("type_line", "")
+        return self.card.type_line
 
     @cached_property
     def front_type(self) -> str:
-        return front_type(self.card).lower()
+        return self.card.front_type.lower()
 
     @cached_property
     def oracle(self) -> str:
-        return "\n".join(self._gather("oracle_text"))
+        return self.card.oracle_text
 
     @cached_property
     def flavor(self) -> str:
-        return "\n".join(self._gather("flavor_text"))
+        return self.card.flavor_text
 
     @cached_property
     def mana_symbols(self) -> list[str]:
-        costs = self._gather("mana_cost")
-        return [s.upper() for cost in costs[:1] for s in re.findall(r"\{([^}]+)\}", cost)] if costs else []
+        return self.card.mana_symbols
 
     @cached_property
     def colors(self) -> set:
-        result = set()
-        for colors in self._gather("colors"):
-            result.update(c.lower() for c in colors)
-        return result
+        return {c.lower() for c in self.card.colors}
 
     @cached_property
     def identity(self) -> set:
-        return {c.lower() for c in self.card.get("color_identity") or []}
+        return {c.lower() for c in self.card.color_identity or ()}
 
     def numbers(self, field) -> list[float]:
         """Numeric values of `field` across card + faces ("*" etc. skipped)."""
         result = []
-        for v in self._gather(field):
+        for v in self.card.every_face(field):
             try:
                 result.append(float(v))
             except (TypeError, ValueError):
@@ -154,43 +141,16 @@ class _CardView:
     @cached_property
     def custom_flags(self) -> set:
         """is:proof / is:altered / is:signed flags for this printing."""
-        return artist_proofs.flags_for(self.card.get("set", ""), self.card.get("cn", ""))
-
-    @cached_property
-    def is_foil(self) -> bool:
-        return printing.is_foil(self.entry)
+        return artist_proofs.flags_for(self.card.set_code, self.card.cn)
 
     def price(self, currency: str):
-        """Price in `currency` (usd/eur/tix) — the foil price for foil
-        copies when there is one. Falls back to an old flat deck card's
-        "price" (EUR)."""
-        prices = self.card.get("prices") or {}
-        if self.is_foil and prices.get(f"{currency}_foil"):
-            return prices[f"{currency}_foil"]
-        if prices.get(currency) is not None:
-            return prices[currency]
-        if currency == "eur" and "price" in self.entry:
-            return self.entry["price"]
-        return None
+        return self.copies.price(currency)
 
     @cached_property
     def language(self) -> set:
-        """Language codes + names of the copy (or copies) — the printing's
-        own "lang" (always English for Moxfield data) only if the entry
-        doesn't say which language its copies are."""
-        codes = set()
-        entry_lang = self.entry.get("language")
-        if isinstance(entry_lang, dict):  # collection entries: {"code", "name"}
-            codes.add(str(entry_lang.get("code", "")).lower())
-        elif isinstance(entry_lang, str) and entry_lang:  # deck cards: a code
-            codes.add(entry_lang.lower())
-        # the Collection screen merges a printing's copies in different
-        # languages into one entry, and a deck card can use copies in
-        # several — code -> copies
-        codes.update(str(code).lower() for code in self.entry.get("languages") or {})
-        codes.discard("")
-        if not codes:
-            codes.add(str(self.card.get("lang") or "en").lower())
+        """Language codes + names of the copies (all of them, for a tile
+        or deck card holding copies in several languages)."""
+        codes = set(self.copies.languages)
         return codes | {language_name(code).lower() for code in codes}
 
 
@@ -395,7 +355,7 @@ def _build_filter(key: str, op: str, value: _Value, context: dict):
         return lambda v: value.matches_text(v.flavor)
     if key in ("a", "artist"):
         _only_ops(key, op)
-        return lambda v: value.matches_text(v.card.get("artist", ""))
+        return lambda v: value.matches_text(v.card.artist)
     if key in ("tag", "tags"):
         # your own tags (models.card_tags), read live so a tag just added
         # counts: tag: contains (or regex), tag= exactly (any case)
@@ -418,9 +378,9 @@ def _build_filter(key: str, op: str, value: _Value, context: dict):
         if value.text.lower() in ("even", "odd"):
             _only_ops(key, op, (":", "="))
             parity = 0 if value.text.lower() == "even" else 1
-            return lambda v: v.card.get("cmc") is not None and int(v.card["cmc"]) % 2 == parity
+            return lambda v: v.card.mana_value is not None and int(v.card.mana_value) % 2 == parity
         target = _number(key, value)
-        return lambda v: v.card.get("cmc") is not None and _compare(float(v.card["cmc"]), op, target)
+        return lambda v: v.card.mana_value is not None and _compare(v.card.mana_value, op, target)
     for keys, field in ((("pow", "power"), "power"), (("tou", "toughness"), "toughness"),
                         (("loy", "loyalty"), "loyalty")):
         if key in keys:
@@ -431,10 +391,10 @@ def _build_filter(key: str, op: str, value: _Value, context: dict):
         return lambda v: (p := v.price(key)) is not None and _compare(float(p), op, target)
     if key in ("qty", "quantity"):
         target = _number(key, value)
-        return lambda v: _compare(v.entry.get("quantity", 1), op, target)
+        return lambda v: _compare(v.copies.quantity, op, target)
     if key == "year":
         target = _number(key, value)
-        return lambda v: (d := v.card.get("released_at")) and _compare(int(d[:4]), op, target)
+        return lambda v: (d := v.card.released_at) and _compare(int(d[:4]), op, target)
 
     # --- colors
     if key in ("c", "color", "colors", "id", "identity", "ci", "commander"):
@@ -446,29 +406,29 @@ def _build_filter(key: str, op: str, value: _Value, context: dict):
         if target not in RARITY_ORDER:
             raise SearchError(f"Unknown rarity '{value.text}' — use common, uncommon, rare or mythic")
         rank = RARITY_ORDER.index(target)
-        return lambda v: (r := v.card.get("rarity")) in RARITY_ORDER and _compare(RARITY_ORDER.index(r), op, rank)
+        return lambda v: (r := v.card.rarity) in RARITY_ORDER and _compare(RARITY_ORDER.index(r), op, rank)
 
     # --- printing
     if key in ("s", "set", "e", "edition"):
         _only_ops(key, op, (":", "="))
-        return lambda v: str(v.card.get("set", "")).lower() == value.text.lower()
+        return lambda v: v.card.set_code.lower() == value.text.lower()
     if key in ("cn", "number"):
         if value.text.isdigit() and op not in (":", "="):
             target = int(value.text)
-            return lambda v: str(v.card.get("cn", "")).isdigit() and _compare(int(v.card["cn"]), op, target)
+            return lambda v: v.card.cn.isdigit() and _compare(int(v.card.cn), op, target)
         _only_ops(key, op, (":", "="))
-        return lambda v: str(v.card.get("cn", "")).lower() == value.text.lower()
+        return lambda v: v.card.cn.lower() == value.text.lower()
     if key in ("lang", "language"):
         _only_ops(key, op, (":", "="))
         return lambda v: value.text.lower() in v.language
     if key == "border":
         _only_ops(key, op, (":", "="))
-        return lambda v: str(v.card.get("border_color", "")).lower() == value.text.lower()
+        return lambda v: v.card.border_color.lower() == value.text.lower()
     if key == "frame":
         _only_ops(key, op, (":", "="))
         target = value.text.lower()
-        return lambda v: (str(v.card.get("frame", "")).lower() == target
-                          or target in [str(e).lower() for e in v.card.get("frame_effects") or []])
+        return lambda v: (v.card.frame.lower() == target
+                          or target in [e.lower() for e in v.card.frame_effects])
 
     # --- legality
     if key in ("f", "format", "legal", "banned", "restricted"):
@@ -477,7 +437,7 @@ def _build_filter(key: str, op: str, value: _Value, context: dict):
         if fmt not in FORMATS:
             raise SearchError(f"Unknown format '{value.text}'")
         allowed = {"banned": ("banned",), "restricted": ("restricted",)}.get(key, ("legal", "restricted"))
-        return lambda v: (v.card.get("legalities") or {}).get(fmt) in allowed
+        return lambda v: v.card.legalities.get(fmt) in allowed
 
     # --- is: / not:
     if key in ("is", "not"):
@@ -561,33 +521,33 @@ CONTEXT_CHECKS = {
 def _is_check(what: str, context: dict):
     """Predicate for is:<what> / not:<what>."""
     checks = {
-        "foil": lambda v: v.is_foil,
-        "nonfoil": lambda v: not v.is_foil,
-        "etched": lambda v: printing.finish_of(v.entry) == printing.ETCHED,
+        "foil": lambda v: v.copies.is_foil,
+        "nonfoil": lambda v: not v.copies.is_foil,
+        "etched": lambda v: v.copies.finish == ETCHED,
         # special copies — ticked in Settings → Custom card images (per
         # printing); altered also counts Moxfield's own "altered" mark
         "proof": lambda v: "proof" in v.custom_flags,
         "signed": lambda v: "signed" in v.custom_flags,
-        "altered": lambda v: "altered" in v.custom_flags or bool(v.entry.get("isAlter")),
-        "alter": lambda v: "altered" in v.custom_flags or bool(v.entry.get("isAlter")),
-        "proxy": lambda v: bool(v.entry.get("isProxy")),
+        "altered": lambda v: "altered" in v.custom_flags or v.copies.is_altered,
+        "alter": lambda v: "altered" in v.custom_flags or v.copies.is_altered,
+        "proxy": lambda v: v.copies.is_proxy,
         "tagged": lambda v: bool(card_tags.tags_for(v.name)),  # has any of your tags
-        "reserved": lambda v: bool(v.card.get("reserved")),
-        "reprint": lambda v: bool(v.card.get("reprint")),
-        "digital": lambda v: bool(v.card.get("digital")),
+        "reserved": lambda v: v.card.is_reserved,
+        "reprint": lambda v: v.card.is_reprint,
+        "digital": lambda v: v.card.is_digital,
         "commander": lambda v: ("legendary" in v.front_type and "creature" in v.front_type)
                                or "can be your commander" in v.oracle.lower(),
         "spell": lambda v: "land" not in v.front_type,
         "permanent": lambda v: any(t in v.front_type for t in PERMANENT_TYPES),
         "historic": lambda v: any(t in v.front_type for t in ("legendary", "artifact", "saga")),
         "vanilla": lambda v: "creature" in v.front_type and not v.oracle.strip(),
-        "dfc": lambda v: v.card.get("layout") in DFC_LAYOUTS,
-        "mdfc": lambda v: v.card.get("layout") == "modal_dfc",
-        "transform": lambda v: v.card.get("layout") == "transform",
-        "split": lambda v: v.card.get("layout") == "split",
-        "adventure": lambda v: v.card.get("layout") == "adventure",
-        "flip": lambda v: v.card.get("layout") == "flip",
-        "meld": lambda v: v.card.get("layout") == "meld",
+        "dfc": lambda v: v.card.is_double_faced,
+        "mdfc": lambda v: v.card.layout == "modal_dfc",
+        "transform": lambda v: v.card.layout == "transform",
+        "split": lambda v: v.card.layout == "split",
+        "adventure": lambda v: v.card.layout == "adventure",
+        "flip": lambda v: v.card.layout == "flip",
+        "meld": lambda v: v.card.layout == "meld",
         "multicolor": lambda v: len(v.colors) >= 2,
         "colorless": lambda v: not v.colors,
     }
@@ -595,7 +555,7 @@ def _is_check(what: str, context: dict):
         check = context.get("is", {}).get(what)
         if check is None:
             raise SearchError(CONTEXT_CHECKS[what])
-        return lambda v: check(v.entry)
+        return lambda v: check(v.copies)
     if what not in checks:
         raise SearchError(f"Unknown 'is:{what}' — supported: {', '.join(sorted([*checks, *CONTEXT_CHECKS]))}")
     return checks[what]
