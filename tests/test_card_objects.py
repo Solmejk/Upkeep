@@ -1,0 +1,137 @@
+"""models/card.py: Printing and Copies over the app's card dictionaries."""
+
+import card_sort
+import printing
+from conftest import make_entry
+from models.card import Copies, Printing, copies_of
+
+
+def deck_card(**overrides) -> dict:
+    """A saved deck's card (models.deck._trim_raw_deck's shape)."""
+    card = {
+        "name": "Sol Ring", "set": "cmm", "cn": "410", "quantity": 1, "price": 1.5,
+        "image_url": "", "type_line": "Artifact", "isFoil": False, "finish": "nonFoil",
+        "card": {"name": "Sol Ring", "set": "cmm", "cn": "410", "type_line": "Artifact",
+                 "scryfall_id": "abc", "prices": {"eur": 2.0, "eur_foil": 9.0}},
+    }
+    card.update(overrides)
+    return card
+
+
+MDFC = [
+    {"name": "Valakut Awakening", "type_line": "Instant", "mana_cost": "{2}{R}",
+     "oracle_text": "Put any number of cards…", "colors": ["R"]},
+    {"name": "Valakut Stoneforge", "type_line": "Land", "mana_cost": "",
+     "oracle_text": "{T}: Add {R}.", "colors": []},
+]
+
+
+# ------------------------------------------------------------------ Printing
+
+def test_printing_basics():
+    p = Copies(make_entry("Llanowar Elves", set_code="DOM", cn="168", mana_cost="{G}")).printing
+    assert isinstance(p, Printing)
+    assert (p.name, p.set_code, p.cn) == ("Llanowar Elves", "DOM", "168")
+    assert p.key == "DOM_168"
+    assert p.image_cache_name == "card_DOM_168"
+    assert p.mana_symbols == ["G"]
+    assert p.colors == {"G"} and p.color_identity == {"G"}
+    assert not p.is_land and not p.is_legendary_creature
+
+
+def test_double_faced_card_reads_its_faces():
+    p = Printing(make_entry("Valakut Awakening // Valakut Stoneforge", type_line="Instant // Land",
+                            mana_cost="", colors=(), card_faces=MDFC)["card"])
+    assert p.names == ["Valakut Awakening // Valakut Stoneforge", "Valakut Awakening", "Valakut Stoneforge"]
+    assert p.front_type == "Instant "
+    assert not p.is_land  # an MDFC spell // land is a spell
+    assert p.mana_cost == "{2}{R}" and p.mana_symbols == ["2", "R"]
+    assert p.colors == {"R"}
+    assert p.oracle_text == "Put any number of cards…\n{T}: Add {R}."
+
+
+def test_legendary_creature():
+    p = Printing(make_entry("Vivi", type_line="Legendary Creature — Wizard")["card"])
+    assert p.is_legendary_creature
+
+
+def test_printing_price_falls_back_from_foil():
+    p = Printing({"prices": {"eur": 1.0, "eur_foil": None, "usd": 2.0, "usd_foil": 3.0}})
+    assert p.price() == 1.0
+    assert p.price(foil=True) == 1.0
+    assert p.price("usd", foil=True) == 3.0
+    assert Printing({}).price() is None
+
+
+# -------------------------------------------------------------------- Copies
+
+def test_collection_entry():
+    c = Copies(make_entry("Sol Ring", quantity=3, eur=2.0, eur_foil=9.0, language="ja"))
+    assert (c.name, c.quantity, c.finish, c.is_foil) == ("Sol Ring", 3, printing.NONFOIL, False)
+    assert c.language == "ja" and c.languages == {"ja": 3} and c.language_names == ["Japanese"]
+    assert c.price() == 2.0 and c.value == 6.0
+
+
+def test_foil_and_etched_are_priced_as_foil():
+    foil = Copies(make_entry("Sol Ring", foil=True, eur=2.0, eur_foil=9.0))
+    assert foil.finish == printing.FOIL and foil.price() == 9.0
+    etched = make_entry("Sol Ring", eur=2.0, eur_foil=9.0)
+    etched["finish"] = "etched"
+    assert Copies(etched).finish == printing.ETCHED and Copies(etched).price() == 9.0
+
+
+def test_agrees_with_the_old_helpers():
+    """Until stage 3 replaces them, both must give the same answers."""
+    entries = [make_entry("A", eur=1.0, eur_foil=4.0, foil=True), make_entry("B", eur=None, language="de"),
+               make_entry("C", eur=3.0, eur_foil=None, foil=True)]
+    for raw in entries:
+        assert Copies(raw).price() == card_sort.copy_price(raw)
+        assert Copies(raw).printing_key == printing.entry_printing_key(raw)
+    for raw in (deck_card(), deck_card(isFoil=True, finish="foil"), deck_card(card={"name": "Old"})):
+        assert Copies(raw).printing_key == printing.deck_card_printing_key(raw)
+
+
+def test_deck_card_language_defaults_to_the_printing():
+    assert Copies(deck_card()).language == "en"
+    raw = deck_card()
+    raw["card"]["lang"] = "ja"
+    assert Copies(raw).language == "ja"
+
+
+def test_deck_card_uses_its_own_price_when_the_printing_has_none():
+    assert Copies(deck_card()).price() == 2.0
+    old = deck_card(card={"name": "Sol Ring"})  # cached before prices were kept
+    assert Copies(old).price() == 1.5
+    assert Copies(old).price("usd") is None
+
+
+def test_flat_card_is_its_own_printing():
+    token = {"name": "Treasure", "set": "tcmm", "cn": "5", "quantity": 2, "type_line": "Token Artifact"}
+    c = Copies(token)
+    assert c.printing.raw is token
+    assert (c.name, c.quantity, c.printing.key) == ("Treasure", 2, "tcmm_5")
+
+
+def test_collection_tile_language_breakdown():
+    tile = make_entry("Sol Ring", quantity=3)
+    tile["languages"] = {"en": 2, "ja": 1}
+    assert Copies(tile).languages == {"en": 2, "ja": 1}
+
+
+# ------------------------------------------------------- behaves like a dict
+
+def test_reads_and_writes_go_to_the_dictionary():
+    raw = make_entry("Sol Ring", quantity=1)
+    c = Copies(raw)
+    assert c["quantity"] == 1 and c.get("isFoil") is False and "card" in c
+    c["quantity"] = 4
+    assert raw["quantity"] == 4 and c.quantity == 4
+    assert {**c} == raw
+    c.printing["name"] = "Renamed"
+    assert raw["card"]["name"] == "Renamed"
+
+
+def test_copies_of():
+    entries = [make_entry("A"), make_entry("B")]
+    assert [c.name for c in copies_of(entries)] == ["A", "B"]
+    assert all(c.raw is e for c, e in zip(copies_of(entries), entries))
