@@ -91,10 +91,11 @@ def unique_check(collection_entries: list):
 
 
 def owned_printings(collection, card_name: str) -> list[dict]:
-    """Which specific printings are owned, and how many of each."""
+    """Which specific printings are owned, and how many of each (one per
+    collection entry: printing, finish and language)."""
     target = card_name.lower()
     return [
-        {"set": c.set_code, "cn": c.cn, "quantity": c.quantity, "language": c.language}
+        {"set": c.set_code, "cn": c.cn, "finish": c.finish, "quantity": c.quantity, "language": c.language}
         for c in collection.cards if c.name.lower() == target
     ]
 

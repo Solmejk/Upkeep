@@ -22,7 +22,7 @@ from PySide6.QtWidgets import QWidget, QVBoxLayout, QLabel, QPushButton, QScroll
 from logic import availability
 from core.image_cache import get_back_image_path, get_image_path
 from core.languages import DEFAULT_LANGUAGE, language_name
-from models.card import Copies, as_copies
+from models.card import ETCHED, FOIL, Copies, as_copies
 from ui.components.image_tile import round_pixmap
 from ui.components.overlay_modal import OverlayModal
 from ui.components.value_chart import ValueChart
@@ -350,10 +350,20 @@ def _used_line(use: dict) -> str:
     return f"{use['deck_name']} ({', '.join(parts)})"
 
 
+_FINISH_MARKS = {FOIL: "F", ETCHED: "E"}  # non-foil has no mark
+
+
 def _owned_line(printing: dict) -> str:
-    """One "Owned" line: "2x CMM", plus the language for non-English
-    copies ("1x CMM · Japanese")."""
+    """One "Owned" line: "2x CMM #1", with the collector number so
+    printings from the same set can be told apart, F for foil / E for
+    etched ("1x CMM #1 F"), and the language for non-English copies
+    ("1x CMM #1 F · Japanese")."""
     line = f"{printing['quantity']}x {printing['set'].upper()}"
+    if printing.get("cn"):
+        line += f" #{printing['cn']}"
+    finish = _FINISH_MARKS.get(printing.get("finish"))
+    if finish:
+        line += f" {finish}"
     language = printing.get("language", DEFAULT_LANGUAGE)
     if language != DEFAULT_LANGUAGE:
         line += f" · {language_name(language)}"
