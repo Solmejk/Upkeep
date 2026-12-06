@@ -21,13 +21,12 @@ QWIDGETSIZE_MAX = 16777215  # Qt's "no maximum" widget size
 NEW_SHOWCASE_ITEM = "+ New showcase…"
 _session_showcase_id = None
 
-import scryfall
 from text_format import plural
-from card_search import DFC_LAYOUTS
-from models import artist_proofs, showcases
+from image_cache import back_image_source
+from models import showcases
 from models.card import Copies, Printing
 from ui.components.image_tile import make_placeholder
-from ui.components.showcase_picker import ShowcasePickerDialog
+from ui.components.card_picker import CardPickerDialog
 from ui.image_loader import ImageLoader
 
 CARD_WIDTH = 170
@@ -358,15 +357,11 @@ class ShowcasePanel(QWidget):
         )
 
     def _back_source(self, ref: dict) -> tuple[str, str]:
-        """(url, cache name) of a card's back: its artist proof back if it
-        has one, else a double-faced card's back face, else the Magic card back."""
-        card = Printing(ref)
-        if artist_proofs.proof_path_for_cache_name(card.back_cache_name):
-            return "", card.back_cache_name
+        """(url, cache name) of a card's back — see image_cache.back_image_source.
+        A ref has no layout, so the owned copy's printing says whether
+        the card is double-faced."""
         entry = showcases.entry_for_ref(ref, self.app.collection.cards)
-        if entry and entry.printing.layout in DFC_LAYOUTS:
-            return scryfall.back_image_url(card.scryfall_id), card.back_cache_name
-        return scryfall.MAGIC_BACK_URL, scryfall.MAGIC_BACK_CACHE_NAME
+        return back_image_source(entry.printing if entry else Printing(ref))
 
     def _on_image_ready(self, token, image):
         item = self._pending.pop(token, None)
@@ -436,10 +431,25 @@ class ShowcasePanel(QWidget):
         self._reload_picker()
 
     def _add_cards(self):
+        """Add cards: the collection picker, each click adding that
+        version to the end of the showcase (once per showcase)."""
         showcase = self._current()
-        dialog = ShowcasePickerDialog(self, self.app, showcase)
-        dialog.exec()
-        if dialog.added:
+        added = []
+
+        def add(entry):
+            ref = showcases.card_ref(entry)
+            if any(showcases.ref_key(r) == showcases.ref_key(ref) for r in showcase["cards"]):
+                picker.set_feedback(f"{ref['name']} is already in this showcase", error=True)
+                return
+            showcase["cards"].append(ref)
+            added.append(ref)
+            picker.set_feedback(f"Added {ref['name']} · {len(showcase['cards'])} cards in the showcase")
+
+        title = f"Add cards to \"{showcase['name']}\""
+        picker = CardPickerDialog(self, self.app, title, "Click cards to add them to the end of the showcase.",
+                                  on_pick=add)
+        picker.exec()
+        if added:
             showcases.save(self._showcases)
             self._show_current()  # still editing
 

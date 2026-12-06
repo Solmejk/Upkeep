@@ -188,21 +188,8 @@ class CollectionScreen(QWidget):
             self._movers.set_stacked(event.size().width() < MOVERS_SIDE_BY_SIDE_FROM)
 
     def _search_context(self) -> dict:
-        """card_search context: is:used — a tile (one printing + finish,
-        all languages) is used when every copy of it is in an active deck
-        (confirmed card languages and all, see models.deck_languages); and
-        is:unique — exactly one copy of the card owned in total."""
-        used = {}  # (set, cn, finish) -> copies in active decks
-        for deck in self.app.decks:
-            if not deck.active:
-                continue
-            for card in deck.cards:
-                key = card.printing_key[:3]
-                used[key] = used.get(key, 0) + card.quantity
-        return {"is": {
-            "used": lambda tile: used.get(tile.printing_key[:3], 0) >= tile.quantity,
-            "unique": availability.unique_check(self.app.collection.cards),
-        }}
+        """card_search context: is:used and is:unique (see availability.search_context)."""
+        return availability.search_context(self.app, with_used=True)
 
     def _on_sort_changed(self, mode: str):
         """Sort menu pick: re-sorts the grid (keeping the current search)."""

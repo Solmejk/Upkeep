@@ -20,10 +20,9 @@ from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QLabel, QPushButton, QScrollArea, QToolButton
 
 import availability
-import scryfall
-from image_cache import get_image_path
+from image_cache import get_back_image_path, get_image_path
 from languages import DEFAULT_LANGUAGE, language_name
-from models.card import Copies, Printing, as_copies
+from models.card import Copies, as_copies
 from ui.components.image_tile import round_pixmap
 from ui.components.overlay_modal import OverlayModal
 from ui.components.value_chart import ValueChart
@@ -308,7 +307,7 @@ class CardModal(OverlayModal):
             return
         self._flipped = not self._flipped
         self._flip_btn.setToolTip("Flip to see the front" if self._flipped else "Flip to see the back")
-        self._set_image(_back_image_path(self._copies.printing) if self._flipped else self._front_path())
+        self._set_image(get_back_image_path(self._copies.printing) if self._flipped else self._front_path())
 
     def resizeEvent(self, event):
         """The window was resized while shown: refit to the new height."""
@@ -349,25 +348,6 @@ def _used_line(use: dict) -> str:
     if use["other"]:
         parts.append(f"{'+' if parts else ''}{use['other']}x other version")
     return f"{use['deck_name']} ({', '.join(parts)})"
-
-
-def _back_image_path(card: Printing):
-    """A card's back: its custom back image (Settings → Custom card
-    images), else a double-faced card's back face, else the Magic card back.
-    Single-faced cards have no back-face image on Scryfall, so that lookup
-    just fails and falls through to the card back."""
-    back_name = card.back_cache_name
-    front_url = card.image_url
-    back_url = front_url.replace("/normal/front/", "/normal/back/") if "/normal/front/" in front_url else ""
-    if back_name in _NO_BACK_FACE:
-        back_url = ""  # known single-faced: don't ask Scryfall again (still allows a custom back)
-    path = get_image_path(back_url, back_name)  # custom back, or the real back face
-    if path is None and back_url:
-        _NO_BACK_FACE.add(back_name)
-    return path or get_image_path(scryfall.MAGIC_BACK_URL, scryfall.MAGIC_BACK_CACHE_NAME)
-
-
-_NO_BACK_FACE = set()  # back cache names Scryfall had no back-face image for (this session)
 
 
 def _owned_line(printing: dict) -> str:

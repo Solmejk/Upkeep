@@ -52,7 +52,6 @@ FORMATS = {
 FORMAT_ALIASES = {"edh": "commander", "pdh": "paupercommander"}
 
 PERMANENT_TYPES = ("artifact", "creature", "enchantment", "land", "planeswalker", "battle")
-DFC_LAYOUTS = {"transform", "modal_dfc", "meld", "reversible_card"}
 
 # Filters Scryfall has but this data can't answer — explained, not "unknown".
 UNAVAILABLE = {
@@ -542,7 +541,7 @@ def _is_check(what: str, context: dict):
         "permanent": lambda v: any(t in v.front_type for t in PERMANENT_TYPES),
         "historic": lambda v: any(t in v.front_type for t in ("legendary", "artifact", "saga")),
         "vanilla": lambda v: "creature" in v.front_type and not v.oracle.strip(),
-        "dfc": lambda v: v.card.layout in DFC_LAYOUTS,
+        "dfc": lambda v: v.card.is_double_faced,
         "mdfc": lambda v: v.card.layout == "modal_dfc",
         "transform": lambda v: v.card.layout == "transform",
         "split": lambda v: v.card.layout == "split",

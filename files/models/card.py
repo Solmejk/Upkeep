@@ -53,6 +53,9 @@ import re
 import scryfall
 from languages import DEFAULT_LANGUAGE, language_name
 
+# Layouts with a second face on the back of the card
+DOUBLE_FACED_LAYOUTS = {"transform", "modal_dfc", "meld", "reversible_card"}
+
 # A copy's finish (Copies.finish). Moxfield writes "nonFoil" / "foil" /
 # "etched" plus an isFoil flag (older data has only the flag).
 NONFOIL, FOIL, ETCHED = "nonfoil", "foil", "etched"
@@ -140,6 +143,12 @@ class Printing(_Wrapper):
     @property
     def layout(self) -> str:
         return self.raw.get("layout", "")
+
+    @property
+    def is_double_faced(self) -> bool:
+        """A card with a second face printed on its back (transform, modal
+        double-faced, meld, reversible) — Scryfall's is:dfc."""
+        return self.layout in DOUBLE_FACED_LAYOUTS
 
     # --------------------------------------------------------------- faces
     @property
@@ -297,7 +306,18 @@ class Printing(_Wrapper):
         return scryfall.card_image_cache_name(self.raw)
 
     @property
+    def back_image_url(self) -> str:
+        """The back face's image on Scryfall, for a double-faced card ("" for
+        single-faced cards, and for meld cards: Scryfall has no image of
+        their backs — the back is half of the melded card)."""
+        if not self.is_double_faced or self.layout == "meld":
+            return ""
+        return scryfall.back_image_url(self.scryfall_id)
+
+    @property
     def back_cache_name(self) -> str:
+        """The back image's name in the on-disk cache (also a custom back's,
+        see models.artist_proofs)."""
         return scryfall.back_cache_name(self.raw)
 
 

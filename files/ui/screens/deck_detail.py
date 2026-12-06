@@ -182,7 +182,7 @@ class DeckDetailScreen(QWidget):
         a deck is in a deck)."""
         if not self.app:
             return {}
-        return {"is": {"unique": availability.unique_check(self.app.collection.cards)}}
+        return availability.search_context(self.app)
 
     def _language_conflicts(self) -> list:
         if not self.deck or not self.app:

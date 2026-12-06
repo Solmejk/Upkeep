@@ -61,6 +61,24 @@ def count_in_other_decks(decks, card_name: str) -> int:
     return total
 
 
+def search_context(app, with_used: bool = False) -> dict:
+    """card_search context for searches over the collection or a deck:
+    is:unique — the collection holds exactly one copy of the card (see
+    unique_check). with_used adds is:used, for collection tiles (one
+    printing + finish, all languages): every copy of it is in an active
+    deck (confirmed card languages and all, see models.deck_languages)."""
+    checks = {"unique": unique_check(app.collection.cards)}
+    if with_used:
+        used = {}  # (set, cn, finish) -> copies in active decks
+        for deck in app.decks:
+            if deck.active:
+                for card in deck.cards:
+                    key = card.printing_key[:3]
+                    used[key] = used.get(key, 0) + card.quantity
+        checks["used"] = lambda tile: used.get(tile.printing_key[:3], 0) >= tile.quantity
+    return {"is": checks}
+
+
 def unique_check(collection_entries: list):
     """For is:unique: entry -> True if the collection holds exactly one
     copy of that card in total (all printings, finishes and languages —

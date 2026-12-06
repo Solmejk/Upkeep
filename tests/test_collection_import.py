@@ -34,7 +34,7 @@ def fake_cards_collection(asked: list):
             return card["set"] == ident["set"] and card["collector_number"] == ident["collector_number"]
         if "set" in ident and card["set"] != ident["set"]:
             return False
-        return collection_import._matches(ident["name"], card)
+        return collection_import.scryfall.name_matches(ident["name"], card)
     return [c for c in SCRYFALL if any(hit(i, c) for i in asked)]
 
 

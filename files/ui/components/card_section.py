@@ -1,6 +1,6 @@
 """Shared "grouped card grid" builder used by DeckDetailScreen and
-AvailabilityScreen: both group a list of cards by type (via
-ui.card_type.group_cards) and lay each group out as a header + a
+AvailabilityScreen: both group a list of cards by type (group_cards)
+and lay each group out as a header + a
 FlowLayout of ImageTiles. This module owns that common structure; the two
 screens only supply what differs between them (caption text, optional
 per-card tint color).
@@ -8,7 +8,6 @@ per-card tint color).
 
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QLabel
 
-from ui.card_type import group_cards
 from ui.flow_layout import FlowLayout
 from ui.components.image_tile import ImageTile
 from ui.layout_utils import clear_layout
@@ -17,6 +16,28 @@ from models.card import as_copies
 
 TILE_WIDTH = 140
 TILE_HEIGHT = 196
+
+# The sections, in this order (empty ones are left out). A card goes in
+# the first of GROUP_BY_TYPE its type line names ("Legendary Enchantment
+# Creature" is a Creature); commanders get their own section first.
+TYPE_ORDER = ["Commander", "Creature", "Planeswalker", "Battle", "Instant", "Sorcery",
+              "Enchantment", "Artifact", "Land", "Other"]
+GROUP_BY_TYPE = ["Creature", "Planeswalker", "Battle", "Instant", "Sorcery",
+                 "Enchantment", "Artifact", "Land"]
+
+
+def group_cards(cards: list, commander_names: set[str]) -> dict[str, list]:
+    """{section name: [cards]} in TYPE_ORDER, without empty sections."""
+    groups = {name: [] for name in TYPE_ORDER}
+    for card in cards:
+        copies = as_copies(card)
+        if copies.name in commander_names:
+            groups["Commander"].append(card)
+            continue
+        type_line = copies.printing.type_line.lower()
+        group = next((t for t in GROUP_BY_TYPE if t.lower() in type_line), "Other")
+        groups[group].append(card)
+    return {name: group for name, group in groups.items() if group}
 
 
 def quantity_caption(card: dict) -> str:
@@ -80,7 +101,7 @@ def rebuild_card_sections(
 ):
     """Clears `sections_layout` and rebuilds it: groups `cards` by type
     (commanders pulled out first via `commander_names`), then adds one
-    build_card_section() per non-empty bucket, in ui.card_type.TYPE_ORDER.
+    build_card_section() per non-empty bucket, in TYPE_ORDER.
 
     sort_fn(cards) -> cards: optional per-bucket sort (e.g. by price)
     applied before building each section; omit to keep the deck's

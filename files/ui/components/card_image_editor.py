@@ -12,7 +12,6 @@ from PySide6.QtWidgets import (
 )
 
 import scryfall
-from card_search import DFC_LAYOUTS
 from image_cache import get_image_path, get_original_image_path
 from models import artist_proofs
 from models.card import Printing
@@ -150,8 +149,8 @@ class CardImageEditorDialog(QDialog):
         card = self._card
         if side == "front":
             return get_original_image_path(card.image_url, card.image_cache_name)
-        if card.layout in DFC_LAYOUTS:
-            return get_original_image_path(scryfall.back_image_url(card.scryfall_id), card.back_cache_name)
+        if card.back_image_url:
+            return get_original_image_path(card.back_image_url, card.back_cache_name)
         return get_image_path(scryfall.MAGIC_BACK_URL, scryfall.MAGIC_BACK_CACHE_NAME)
 
     def _refresh_preview(self):
