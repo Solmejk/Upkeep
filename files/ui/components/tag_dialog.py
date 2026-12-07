@@ -1,12 +1,15 @@
 """TagDialog: edit one card's tags (models.card_tags), opened from the tag
 button on the card popout. Shows the card's tags (click one to remove
 it), a box to type a new one (it suggests tags you've used before), and
-your other tags to add with a click. Every change is saved right away.
+your other tags to add with a click (filterable by parent tag; hovering
+a tag shows its parents and description). Every change is saved right away.
 """
+
+from html import escape
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QCompleter, QDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QVBoxLayout, QWidget,
+    QComboBox, QCompleter, QDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QVBoxLayout, QWidget,
 )
 
 from models import card_tags
@@ -31,6 +34,7 @@ OWN_CHIP_STYLE = CHIP_STYLE.replace(f"color: {theme.TEXT};", f"color: {theme.ACC
 
 class TagDialog(QDialog):
     tags_changed = Signal()  # a tag was added / removed (already saved)
+    _last_filter = ""  # the parent filter, kept for the next card (Tagger)
 
     def __init__(self, parent, card_name: str):
         super().__init__(parent)
@@ -74,9 +78,15 @@ class TagDialog(QDialog):
         self._error.hide()
         layout.addWidget(self._error)
 
+        others_row = QHBoxLayout()
         self._others_title = QLabel("Your other tags — click to add")
         self._others_title.setObjectName("settingsDescription")
-        layout.addWidget(self._others_title)
+        others_row.addWidget(self._others_title, 1)
+        self._filter = QComboBox()
+        self._filter.setToolTip("Show only the tags under this parent tag")
+        self._filter.currentIndexChanged.connect(self._filter_changed)
+        others_row.addWidget(self._filter)
+        layout.addLayout(others_row)
         others_box = QWidget()
         self._others = FlowLayout(others_box, margin=0, spacing=6)
         scroll = QScrollArea()
@@ -123,6 +133,12 @@ class TagDialog(QDialog):
         card_tags.remove(self._name, tag)
         self._changed()
 
+    def _filter_changed(self):
+        if self._filter.signalsBlocked():
+            return
+        TagDialog._last_filter = self._filter.currentData() or ""
+        self._reload()
+
     def _changed(self):
         self._error.hide()
         self._reload()
@@ -131,11 +147,12 @@ class TagDialog(QDialog):
     # ---------------------------------------------------------------- view
     def _reload(self):
         own = card_tags.tags_for(self._name)
-        everything = card_tags.all_tags()
+        everything = card_tags.known_tags()
+        self._fill_filter()
         clear_layout(self._own)
         if own:
             for tag in own:
-                chip = _chip(f"{tag}  ✕", "Click to remove this tag", OWN_CHIP_STYLE)
+                chip = _chip(f"{tag}  ✕", _tooltip(tag, "Click to remove this tag"), OWN_CHIP_STYLE)
                 chip.clicked.connect(lambda _=False, t=tag: self._remove(t))
                 self._own.addWidget(chip)
         else:
@@ -146,13 +163,53 @@ class TagDialog(QDialog):
         own_lower = {t.lower() for t in own}
         clear_layout(self._others)
         others = [(t, n) for t, n in everything.items() if t.lower() not in own_lower]
-        for tag, count in others:
-            chip = _chip(f"{tag}  {count}", f"Add “{tag}” (on {plural(count, 'card')})", CHIP_STYLE)
+        parent = self._filter.currentData() or ""
+        if parent:
+            under = {t.lower() for t in [parent, *card_tags.descendants(parent)]}
+            shown = [(t, n) for t, n in others if t.lower() in under]
+        else:
+            shown = others
+        for tag, count in shown:
+            chip = _chip(f"{tag}  {count}", _tooltip(tag, f"Click to add (on {plural(count, 'card')})"), CHIP_STYLE)
             chip.clicked.connect(lambda _=False, t=tag: self._add(t))
             self._others.addWidget(chip)
-        self._others_title.setText("Your other tags — click to add" if others
-                                   else "Tags you add here are suggested for your other cards.")
+        if parent and not shown:
+            self._others_title.setText(f"No other tags under “{parent}”.")
+        else:
+            self._others_title.setText("Your other tags — click to add" if others
+                                       else "Tags you add here are suggested for your other cards.")
         self._completer.model().setStringList([t for t, _ in others])  # QCompleter([]) has a QStringListModel
+
+
+    def _fill_filter(self):
+        """The parent filter: All tags + every tag that has children
+        (hidden while there are none). Keeps the current choice."""
+        wanted = (self._filter.currentData() if self._filter.count() else TagDialog._last_filter) or ""
+        parents = card_tags.parents()
+        self._filter.blockSignals(True)
+        self._filter.clear()
+        self._filter.addItem("All tags", "")
+        for parent in parents:
+            depth = len(card_tags.lineage(parent)) - 1
+            self._filter.addItem("    " * depth + parent, parent)
+        index = self._filter.findData(wanted)
+        self._filter.setCurrentIndex(max(index, 0))
+        self._filter.blockSignals(False)
+        self._filter.setVisible(bool(parents))
+
+
+def _tooltip(tag: str, action: str) -> str:
+    """Hover text for a tag chip: its parents, its description, then what a
+    click does."""
+    lines = []
+    chain = card_tags.lineage(tag)
+    if len(chain) > 1:
+        lines.append(escape(" › ".join(chain)))
+    description = card_tags.description_of(tag)
+    if description:
+        lines.append(f"<b>{escape(description)}</b>")
+    lines.append(f"<i>{escape(action)}</i>")
+    return "<br>".join(lines)
 
 
 def _chip(text: str, tooltip: str, style: str) -> QPushButton:

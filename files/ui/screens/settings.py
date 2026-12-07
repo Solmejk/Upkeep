@@ -18,6 +18,7 @@ from core import paths
 from core import sync_log
 from ui.components.section_card import SectionCard, add_page_header
 from ui.components.artist_proofs_panel import ArtistProofsPanel
+from ui.components.tag_manager import TagManagerPanel
 from ui.search_help import SEARCH_HELP_HTML
 from ui.components.toggle_switch import ToggleSwitch
 from ui.update_flow import version_label
@@ -54,10 +55,12 @@ class SettingsScreen(QWidget):
         self._log_page = self._build_log_page()
         self._search_help_page = self._build_search_help_page()
         self._proofs_page = self._build_proofs_page()
+        self._tags_page = self._build_tags_page()
         self._pages.addWidget(self._main_page)
         self._pages.addWidget(self._log_page)
         self._pages.addWidget(self._search_help_page)
         self._pages.addWidget(self._proofs_page)
+        self._pages.addWidget(self._tags_page)
 
     def _build_main_page(self) -> QWidget:
         """The top-level settings page: title + sections."""
@@ -227,9 +230,21 @@ class SettingsScreen(QWidget):
             "Tagger",
             "Go through the cards in your collection that have no tags yet, one at a time, in "
             "random order: each opens in the card popout — tag it with the tag button, then "
-            "Next card. Cards you skip don't come back until you start again.")
+            "Next card. Cards you skip don't come back until you start again. All tags lists "
+            "every tag, where you can give each a parent tag and a short description.")
+        section.add_button("All tags", lambda: self._pages.setCurrentWidget(self._tags_page), secondary=True)
         section.add_button("Start tagging", self.tagger_requested.emit)
         return section
+
+    def _build_tags_page(self) -> QWidget:
+        """The All tags sub-page: back button + TagManagerPanel."""
+        page = QWidget()
+        outer = QVBoxLayout(page)
+        outer.setContentsMargins(40, 30, 40, 40)
+        outer.setSpacing(16)
+        add_page_header(outer, "All tags", lambda: self._pages.setCurrentWidget(self._main_page))
+        outer.addWidget(TagManagerPanel(), 1)
+        return page
 
     def _build_proofs_section(self) -> QWidget:
         """The "Artist proofs" card on the main page: what they are and a
