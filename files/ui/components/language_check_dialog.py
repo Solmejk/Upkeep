@@ -115,7 +115,7 @@ class LanguageCheckDialog(QDialog):
         for card, split in self.answers():
             if sum(split.values()) != card.quantity:
                 self._error.setText(
-                    f"{card['name']}: the counts must add up to {card['quantity']} "
+                    f"{card.name}: the counts must add up to {card.quantity} "
                     f"(they add up to {sum(split.values())})."
                 )
                 return

@@ -120,7 +120,7 @@ class User:
         if self._collection_id == "-1":
             return "account has no collection"
         cards = self._collection.cards
-        return f"{sum(c['quantity'] for c in cards)} cards ({len(cards)} unique)"
+        return f"{sum(c.quantity for c in cards)} cards ({len(cards)} unique)"
 
     def refresh_decks(self):
         """Re-fetches the deck list, then the contents of each deck that
