@@ -12,9 +12,16 @@ a tag already used on another card is reused as it was written there.
 Each tag can also have a parent tag ("Saboteur" under "Card advantage")
 and a short description, set in Settings → Tagger → All tags. Saved in
 data/tag_info.json:
-    {tag: {"parent": tag, "description": text}}
+    {tag: {"parent": tag, "description": text,
+           "rule": search query, "auto": [card name, ...], "skip": [card name, ...]}}
 A tag listed there exists even when no card has it (e.g. a parent that's
 only a heading).
+
+A tag's rule is a search (card_search syntax, e.g. o:"instant or sorcery
+spell"): every card it finds gets the tag automatically (logic.tag_rules
+applies it). "auto" are the cards the rule tagged, so they lose the tag
+again when they stop matching or the rule is removed; "skip" are the
+cards you took the tag off by hand, which the rule leaves alone.
 """
 
 from core import cache_io
@@ -24,6 +31,7 @@ _MAX_TAG_LENGTH = 40
 MAX_DESCRIPTION_LENGTH = 200
 _cache: dict | None = None  # name -> [tags], read once
 _info_cache: dict | None = None  # tag -> {"parent", "description"}, read once
+_parents_cache: dict | None = None  # see _parent_map; forgotten on every change
 
 
 def _data() -> dict:
@@ -35,14 +43,17 @@ def _data() -> dict:
 
 
 def _save():
+    global _parents_cache
+    _parents_cache = None
     cache_io.write_json(paths.CARD_TAGS_PATH, _data(), indent=1)
 
 
 def reload():
     """Forget what was read (tests; or the file changed on disk)."""
-    global _cache, _info_cache
+    global _cache, _info_cache, _parents_cache
     _cache = None
     _info_cache = None
+    _parents_cache = None
 
 
 def tags_for(name: str) -> list[str]:
@@ -85,24 +96,51 @@ def add(name: str, tag: str) -> str:
     in any case). Returns the tag as stored: spelled as it already is on
     other cards, if it's in use. Raises ValueError for an empty tag."""
     tag = _spelled(clean(tag))
-    tags = _data().setdefault(name, [])
-    if tag.lower() not in (t.lower() for t in tags):
-        tags.append(tag)
+    if _put(name, tag):
         _save()
+    entry = _entry(tag)
+    if entry and name in entry["skip"]:  # added by hand again: the rule may keep it
+        entry["skip"].remove(name)
+        _save_info()
     return tag
 
 
 def remove(name: str, tag: str):
-    """Removes `tag` (any case) from the card `name`."""
+    """Removes `tag` (any case) from the card `name`. If the tag has a
+    rule, the rule won't put it back on this card."""
+    if _take(name, tag):
+        _save()
+    entry = _entry(tag)
+    if entry and entry["rule"]:
+        if name in entry["auto"]:
+            entry["auto"].remove(name)
+        if name not in entry["skip"]:
+            entry["skip"].append(name)
+        _save_info()
+
+
+def _put(name: str, tag: str) -> bool:
+    """Adds the tag to the card in memory; True if it wasn't there."""
+    tags = _data().setdefault(name, [])
+    if tag.lower() in (t.lower() for t in tags):
+        return False
+    tags.append(tag)
+    return True
+
+
+def _take(name: str, tag: str) -> bool:
+    """Takes the tag off the card in memory; True if it was there."""
     tags = _data().get(name)
     if not tags:
-        return
+        return False
     kept = [t for t in tags if t.lower() != tag.lower()]
+    if len(kept) == len(tags):
+        return False
     if kept:
         _data()[name] = kept
     else:
         del _data()[name]
-    _save()
+    return True
 
 
 # ------------------------------------------------------------ tag info
@@ -114,12 +152,22 @@ def _info() -> dict:
         if isinstance(raw, dict):
             for tag, entry in raw.items():
                 if isinstance(entry, dict):
-                    _info_cache[tag] = {"parent": str(entry.get("parent") or ""),
-                                        "description": str(entry.get("description") or "")}
+                    _info_cache[tag] = _new_entry(
+                        parent=str(entry.get("parent") or ""),
+                        description=str(entry.get("description") or ""),
+                        rule=str(entry.get("rule") or ""),
+                        auto=[str(n) for n in entry.get("auto") or []],
+                        skip=[str(n) for n in entry.get("skip") or []])
     return _info_cache
 
 
+def _new_entry(**fields) -> dict:
+    return {"parent": "", "description": "", "rule": "", "auto": [], "skip": [], **fields}
+
+
 def _save_info():
+    global _parents_cache
+    _parents_cache = None
     cache_io.write_json(paths.TAG_INFO_PATH, _info(), indent=1)
 
 
@@ -142,7 +190,7 @@ def _entry(tag: str) -> dict | None:
 def _entry_for_edit(tag: str) -> dict:
     entry = _entry(tag)
     if entry is None:
-        entry = _info()[_spelled(clean(tag))] = {"parent": "", "description": ""}
+        entry = _info()[_spelled(clean(tag))] = _new_entry()
     return entry
 
 
@@ -165,16 +213,31 @@ def create(tag: str) -> str:
     Returns it as stored. Raises ValueError for an empty tag."""
     tag = _spelled(clean(tag))
     if _entry(tag) is None:
-        _info()[tag] = {"parent": "", "description": ""}
+        _info()[tag] = _new_entry()
         _save_info()
     return tag
 
 
 def _parent_map() -> dict[str, str]:
-    """{tag lowercased: its parent as spelled} for every tag with a parent."""
-    spelling = {t.lower(): t for t in known_tags()}
-    return {tag.lower(): spelling.get(entry["parent"].lower(), entry["parent"])
-            for tag, entry in _info().items() if entry["parent"]}
+    """{tag lowercased: its parent as spelled} for every tag with a parent.
+    Kept until something changes (search asks for it per card)."""
+    global _parents_cache
+    if _parents_cache is None:
+        spelling = {t.lower(): t for t in known_tags()}
+        _parents_cache = {tag.lower(): spelling.get(entry["parent"].lower(), entry["parent"])
+                          for tag, entry in _info().items() if entry["parent"]}
+    return _parents_cache
+
+
+def with_parents(tag: str) -> list[str]:
+    """The tag, then its parent, grandparent, ... — for search: tag:Card
+    advantage also finds cards tagged with a tag under it."""
+    up = _parent_map()
+    chain, seen = [tag], {tag.lower()}
+    while (tag := up.get(tag.lower(), "")) and tag.lower() not in seen:
+        seen.add(tag.lower())
+        chain.append(tag)
+    return chain
 
 
 def parent_of(tag: str) -> str:
@@ -232,9 +295,101 @@ def set_parent(tag: str, parent: str):
         if parent.lower() == tag.lower() or parent.lower() in {d.lower() for d in descendants(tag)}:
             raise ValueError(f"“{parent}” is under “{tag}”, so it can't be its parent.")
         if _entry(parent) is None:
-            _info()[parent] = {"parent": "", "description": ""}  # a new tag, only a heading so far
+            _info()[parent] = _new_entry()  # a new tag, only a heading so far
     _entry_for_edit(tag)["parent"] = parent
     _save_info()
+
+
+def rename(tag: str, new: str) -> str:
+    """Renames `tag` everywhere: on every card that has it, in the tag
+    info, and as the parent of the tags under it. Returns the new name as
+    stored. Raises ValueError for an empty name or one another tag
+    already has (changing only upper / lower case is fine)."""
+    new = clean(new)
+    if new.lower() != tag.lower() and new.lower() in {t.lower() for t in known_tags()}:
+        raise ValueError(f"There's already a tag called “{_spelled(new)}”.")
+    if new == tag:
+        return new
+    changed_cards = False
+    for name, tags in _data().items():
+        renamed = [new if t.lower() == tag.lower() else t for t in tags]
+        if renamed != tags:
+            _data()[name] = renamed
+            changed_cards = True
+    info = _info()
+    for key in [k for k in info if k.lower() == tag.lower()]:
+        info[new] = info.pop(key)
+    for entry in info.values():
+        if entry["parent"].lower() == tag.lower():
+            entry["parent"] = new
+    if changed_cards:
+        _save()
+    _save_info()
+    return new
+
+
+def delete(tag: str) -> int:
+    """Deletes the tag: every card loses it, and the tags under it move up
+    to its parent. Returns how many cards had it."""
+    count = sum(1 for name in list(_data()) if _take(name, tag))
+    info = _info()
+    parent = parent_of(tag)
+    for key in [k for k in info if k.lower() == tag.lower()]:
+        del info[key]
+    for entry in info.values():
+        if entry["parent"].lower() == tag.lower():
+            entry["parent"] = parent
+    if count:
+        _save()
+    _save_info()
+    return count
+
+
+def rule_of(tag: str) -> str:
+    """The tag's rule (a search query), or ""."""
+    entry = _entry(tag)
+    return entry["rule"] if entry else ""
+
+
+def tags_with_rules() -> dict[str, str]:
+    """{tag: rule} for every tag that has one."""
+    return {tag: entry["rule"] for tag, entry in _info().items() if entry["rule"]}
+
+
+def set_rule(tag: str, rule: str):
+    """Sets the tag's rule ("" = none). Removing it takes the tag back off
+    the cards the rule put it on (logic.tag_rules applies a new one)."""
+    entry = _entry_for_edit(tag)
+    entry["rule"] = " ".join(rule.split())
+    if not entry["rule"]:
+        if any([_take(name, tag) for name in entry["auto"]]):
+            _save()
+        entry["auto"], entry["skip"] = [], []
+    _save_info()
+
+
+def apply_rule(tag: str, matching: set[str], checked: set[str]) -> tuple[int, int]:
+    """The rule's result: `matching` are the card names it found among the
+    `checked` ones (the collection and decks). Matching cards get the tag
+    (unless you took it off by hand); cards the rule tagged that were
+    checked and no longer match lose it. Returns (added, removed)."""
+    entry = _entry_for_edit(tag)
+    tag = _spelled(tag)
+    auto, skip = set(entry["auto"]), set(entry["skip"])
+    added = removed = 0
+    for name in sorted(matching - skip):
+        if _put(name, tag):
+            auto.add(name)
+            added += 1
+    for name in sorted((auto & checked) - matching):
+        auto.discard(name)
+        removed += _take(name, tag)
+    if added or removed:
+        _save()
+    if sorted(auto) != entry["auto"]:
+        entry["auto"] = sorted(auto)
+        _save_info()
+    return added, removed
 
 
 def set_description(tag: str, text: str):

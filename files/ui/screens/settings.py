@@ -243,7 +243,7 @@ class SettingsScreen(QWidget):
         outer.setContentsMargins(40, 30, 40, 40)
         outer.setSpacing(16)
         add_page_header(outer, "All tags", lambda: self._pages.setCurrentWidget(self._main_page))
-        outer.addWidget(TagManagerPanel(), 1)
+        outer.addWidget(TagManagerPanel(self.app), 1)
         return page
 
     def _build_proofs_section(self) -> QWidget:

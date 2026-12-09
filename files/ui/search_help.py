@@ -108,6 +108,7 @@ name.</p>
     ("tag:ramp", "has a tag containing \"ramp\" (add tags with the tag button on a card's popout)"),
     ('tag="to trade"', "has exactly this tag (any upper/lower case)"),
     ("tag:ramp tag:cheap &nbsp; tag:ramp or tag:draw", "several tags: both / either"),
+    ('tag="card advantage"', "a tag also finds cards with the tags under it (set parents in Settings → Tagger → All tags)"),
     ("is:tagged &nbsp; -is:tagged", "has any tag / no tags yet"),
 ])}
 
@@ -122,11 +123,47 @@ name.</p>
     ("not:foil", "<code>not:</code> is the opposite of <code>is:</code>"),
 ])}
 
-{_section("Regular expressions", [
+<h3 style='color:{_ACCENT}; margin-top:18px;'>Regular expressions (regex)</h3>
+<p>For text patterns a plain word can't describe, put a regex between slashes:
+<code>o:/…/</code>. It works in <code>name:</code>, <code>o:</code>, <code>t:</code>,
+<code>ft:</code>, <code>a:</code> and <code>tag:</code> — and in tag rules
+(Settings → Tagger → All tags). It's standard (Python) regex: upper/lower case is
+ignored, it matches anywhere in the text, and <code>^</code> / <code>$</code>
+are the start / end of each line of rules text. Try patterns out at
+<a href="https://regex101.com" style="color:{_ACCENT};">regex101.com</a> (choose the Python flavor).</p>
+
+{_section("Regex building blocks", [
+    (".", "any one character"),
+    ("*  &nbsp; +  &nbsp; ?", "the thing before it: any number of times / at least once / optional"),
+    (".*", "anything (any number of any characters)"),
+    ("{2} &nbsp; {1,3}", "the thing before it exactly 2 times / 1 to 3 times"),
+    ("a|b", "either a or b"),
+    ("(…)", "groups: <code>(cast|copy)</code>"),
+    ("[abc] &nbsp; [^abc]", "one of these characters / any character but these"),
+    (r"\d &nbsp; \w &nbsp; \s", "a digit / a letter, digit or _ / a space"),
+    (r"\b", "a word boundary: <code>\\bdraw\\b</code> won't match \"withdraw\""),
+    ("^ &nbsp; $", "start / end of a line of rules text"),
+    (r"\. &nbsp; \( &nbsp; \+", "a backslash makes a special character literal: <code>\\+1</code> matches \"+1\""),
+])}
+
+{_section("Regex examples", [
     ("o:/^flying$/", "a line of rules text that is exactly \"Flying\""),
     ("name:/^dark/", "name starts with \"dark\""),
-    (r"o:/deals? \d+ damage/", "regex works in name, o:, t:, ft:, a: and tag:"),
+    (r"o:/deals? \d+ damage/", "\"deal 2 damage\", \"deals 10 damage\", …"),
+    ("o:/whenever you cast or copy an instant or sorcery/", "Magecraft and the like"),
+    ("o:/creates? .* treasure/", "makes Treasure tokens"),
+    (r"o:/\bdraws? (a|two|three|x) cards?\b/", "card draw, whatever the number"),
+    ("o:/^(when|whenever) .* (enters|dies)/", "enter or death triggers"),
+    ("o:/{t}: add/", "mana abilities (<code>{T}</code> is the tap symbol)"),
+    ("o:/~ deals/", "<code>~</code> is just a character in a regex — write the name or <code>.*</code>"),
+    ("t:/^legendary (artifact|enchantment)/", "type line starts like this"),
+    ("tag:/^ramp$/", "has exactly the tag \"ramp\""),
 ])}
+
+<p style='color:{_MUTED};'>Things to know: a regex can't contain <code>/</code>
+(it ends the regex — use <code>.</code> in its place, e.g. <code>o:/\\+1.\\+1 counter/</code>);
+flags after the closing slash (<code>/…/i</code>) aren't needed or supported;
+a broken regex is explained next to the search box instead of searching.</p>
 
 {_section("Examples", [
     ("t:creature c:g mv<=2", "cheap green creatures"),

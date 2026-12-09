@@ -7,6 +7,7 @@ data-snapshotting screens after any of those.
 """
 
 import random
+import traceback
 from pathlib import Path
 
 from PySide6.QtCore import QTimer
@@ -27,6 +28,7 @@ from ui.screens.availability import AvailabilityScreen
 from ui.screens.game_tracker import GameTrackerScreen
 from models import card_tags
 from models.card import merge_languages
+from logic import tag_rules
 from ui.components.card_modal import USED_IN, CardModal
 from ui.components.export_modal import ExportModal
 from ui.components.player_modal import PlayerModal
@@ -331,6 +333,7 @@ class MainWindow(QMainWindow):
         refresh buttons enabled). A job that returns a message (prices,
         CSV import) has it shown."""
         self._refresh_in_progress = False
+        self._apply_tag_rules()
         self._rebuild_data_screens()
         self.settings_screen.set_refresh_enabled(True)  # not rebuilt, unlike the others
         if isinstance(result, str) and result:
@@ -468,9 +471,18 @@ class MainWindow(QMainWindow):
         """Background-task callback: refreshes the Decks screen's grid
         now that deck contents (format, in particular) are available.
         _result is unused (_load_all_deck_contents returns None)."""
+        self._apply_tag_rules()  # the decks' cards count too
         # Trigger the decks screen to refresh now that data is available
         self.decks_screen.rebuild_grid()
         self._prefetch_images()
+
+    def _apply_tag_rules(self):
+        """Tags the cards that match a tag's rule (logic.tag_rules) — after
+        the collection and decks are loaded or refreshed."""
+        try:
+            tag_rules.apply(self.app)
+        except Exception:
+            traceback.print_exc()  # (to the session log) — never stops loading
 
     def _prefetch_images(self):
         """Starts downloading every deck and collection image that isn't

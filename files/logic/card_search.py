@@ -358,12 +358,18 @@ def _build_filter(key: str, op: str, value: _Value, context: dict):
         return lambda v: value.matches_text(v.card.artist)
     if key in ("tag", "tags"):
         # your own tags (models.card_tags), read live so a tag just added
-        # counts: tag: contains (or regex), tag= exactly (any case)
+        # counts: tag: contains (or regex), tag= exactly (any case). A tag
+        # also finds the cards tagged with any tag under it (its children).
         _only_ops(key, op)
+
+        def card_tag_names(v):
+            for t in card_tags.tags_for(v.name):
+                yield from card_tags.with_parents(t)
+
         if op == "=" and value.kind != "regex":
             wanted = value.text.lower()
-            return lambda v: any(t.lower() == wanted for t in card_tags.tags_for(v.name))
-        return lambda v: any(value.matches_text(t) for t in card_tags.tags_for(v.name))
+            return lambda v: any(t.lower() == wanted for t in card_tag_names(v))
+        return lambda v: any(value.matches_text(t) for t in card_tag_names(v))
 
     # --- mana cost
     if key in ("m", "mana"):
