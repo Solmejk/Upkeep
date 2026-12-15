@@ -228,8 +228,8 @@ class SettingsScreen(QWidget):
         """The "Tagger" card: tag your untagged cards one at a time."""
         section = SectionCard(
             "Tagger",
-            "Go through the cards in your collection that have no tags yet, one at a time, in "
-            "random order: each opens in the card popout — tag it with the tag button, then "
+            "Go through the cards in your collection that have no tags yet (lands left out), one "
+            "at a time, in random order: each opens in the card popout — tag it with the tag button, then "
             "Next card. Cards you skip don't come back until you start again. All tags lists "
             "every tag, where you can give each a parent tag and a short description.")
         section.add_button("All tags", lambda: self._pages.setCurrentWidget(self._tags_page), secondary=True)

@@ -9,10 +9,10 @@ data/card_tags.json (user data, which clear_cache never touches):
 Tags keep the case they were first written in. Matching ignores case, and
 a tag already used on another card is reused as it was written there.
 
-Each tag can also have a parent tag ("Saboteur" under "Card advantage")
-and a short description, set in Settings → Tagger → All tags. Saved in
+Each tag can also have parent tags ("Saboteur" under "Card advantage" —
+a tag can have several) and a short description, set in Settings → Tagger → All tags. Saved in
 data/tag_info.json:
-    {tag: {"parent": tag, "description": text,
+    {tag: {"parents": [tag, ...], "description": text,
            "rule": search query, "auto": [card name, ...], "skip": [card name, ...]}}
 A tag listed there exists even when no card has it (e.g. a parent that's
 only a heading).
@@ -30,7 +30,7 @@ from core import paths
 _MAX_TAG_LENGTH = 40
 MAX_DESCRIPTION_LENGTH = 200
 _cache: dict | None = None  # name -> [tags], read once
-_info_cache: dict | None = None  # tag -> {"parent", "description"}, read once
+_info_cache: dict | None = None  # tag -> {"parents", "description", ...}, read once
 _parents_cache: dict | None = None  # see _parent_map; forgotten on every change
 
 
@@ -152,8 +152,11 @@ def _info() -> dict:
         if isinstance(raw, dict):
             for tag, entry in raw.items():
                 if isinstance(entry, dict):
+                    parents = entry.get("parents")
+                    if not isinstance(parents, list):  # older files: one "parent"
+                        parents = [entry["parent"]] if entry.get("parent") else []
                     _info_cache[tag] = _new_entry(
-                        parent=str(entry.get("parent") or ""),
+                        parents=[str(x) for x in parents if x],
                         description=str(entry.get("description") or ""),
                         rule=str(entry.get("rule") or ""),
                         auto=[str(n) for n in entry.get("auto") or []],
@@ -162,7 +165,7 @@ def _info() -> dict:
 
 
 def _new_entry(**fields) -> dict:
-    return {"parent": "", "description": "", "rule": "", "auto": [], "skip": [], **fields}
+    return {"parents": [], "description": "", "rule": "", "auto": [], "skip": [], **fields}
 
 
 def _save_info():
@@ -200,12 +203,22 @@ def known_tags() -> dict[str, int]:
     counts = all_tags()
     seen = {t.lower() for t in counts}
     for tag, entry in _info().items():
-        for name in (tag, entry["parent"]):
+        for name in (tag, *entry["parents"]):
             if name and name.lower() not in seen:
                 seen.add(name.lower())
                 counts[name] = 0
     order = sorted(counts, key=lambda t: (-counts[t], t.lower()))
     return {t: counts[t] for t in order}
+
+
+def tagged_card_count() -> int:
+    """How many cards (names) have at least one tag."""
+    return sum(1 for tags in _data().values() if tags)
+
+
+def tagged_names() -> set[str]:
+    """The card names that have at least one tag."""
+    return {name for name, tags in _data().items() if tags}
 
 
 def create(tag: str) -> str:
@@ -218,31 +231,34 @@ def create(tag: str) -> str:
     return tag
 
 
-def _parent_map() -> dict[str, str]:
-    """{tag lowercased: its parent as spelled} for every tag with a parent.
+def _parent_map() -> dict[str, list[str]]:
+    """{tag lowercased: its parents as spelled} for every tag with parents.
     Kept until something changes (search asks for it per card)."""
     global _parents_cache
     if _parents_cache is None:
         spelling = {t.lower(): t for t in known_tags()}
-        _parents_cache = {tag.lower(): spelling.get(entry["parent"].lower(), entry["parent"])
-                          for tag, entry in _info().items() if entry["parent"]}
+        _parents_cache = {tag.lower(): [spelling.get(x.lower(), x) for x in entry["parents"]]
+                          for tag, entry in _info().items() if entry["parents"]}
     return _parents_cache
 
 
+def parents_of(tag: str) -> list[str]:
+    """The tag's parent tags (a tag can have several), in the order added."""
+    return list(_parent_map().get(tag.lower(), []))
+
+
 def with_parents(tag: str) -> list[str]:
-    """The tag, then its parent, grandparent, ... — for search: tag:Card
-    advantage also finds cards tagged with a tag under it."""
+    """The tag, then all its parents, grandparents, ... — for search:
+    tag:"Card advantage" also finds cards tagged with a tag under it."""
     up = _parent_map()
-    chain, seen = [tag], {tag.lower()}
-    while (tag := up.get(tag.lower(), "")) and tag.lower() not in seen:
-        seen.add(tag.lower())
-        chain.append(tag)
-    return chain
-
-
-def parent_of(tag: str) -> str:
-    """The tag's parent tag, or ""."""
-    return _parent_map().get(tag.lower(), "")
+    found, todo, seen = [tag], [tag], {tag.lower()}
+    while todo:
+        for parent in up.get(todo.pop(0).lower(), []):
+            if parent.lower() not in seen:
+                seen.add(parent.lower())
+                found.append(parent)
+                todo.append(parent)
+    return found
 
 
 def description_of(tag: str) -> str:
@@ -250,28 +266,43 @@ def description_of(tag: str) -> str:
     return entry["description"] if entry else ""
 
 
-def lineage(tag: str) -> list[str]:
-    """The tag and its parents, top-most first: ["Card advantage", "Saboteur"]."""
+def paths_to(tag: str, limit: int = 12) -> list[list[str]]:
+    """Every chain from a top-level tag down to this one, top-most first:
+    [["Value", "Card advantage", "Saboteur"], ["Combat", "Saboteur"]]. A tag
+    with no parents gives [[tag]]. At most `limit` chains."""
     up = _parent_map()
-    chain, seen = [_spelled(tag)], {tag.lower()}
-    while (tag := up.get(tag.lower(), "")) and tag.lower() not in seen:
-        seen.add(tag.lower())
-        chain.append(tag)
-    return chain[::-1]
+    found = []
+
+    def walk(chain):
+        if len(found) >= limit:
+            return
+        parents = [x for x in up.get(chain[0].lower(), []) if x.lower() not in {c.lower() for c in chain}]
+        if not parents:
+            found.append(chain)
+        for parent in parents:
+            walk([parent, *chain])
+
+    walk([_spelled(tag)])
+    return found
 
 
 def children_of(tag: str) -> list[str]:
-    """The tags directly under `tag` ("" = the top-level ones), alphabetical."""
+    """The tags directly under `tag` ("" = the top-level ones, which have
+    no parents), alphabetical."""
     up = _parent_map()
-    return sorted((t for t in known_tags() if up.get(t.lower(), "").lower() == tag.lower()), key=str.lower)
+    if not tag:
+        return sorted((t for t in known_tags() if not up.get(t.lower())), key=str.lower)
+    return sorted((t for t in known_tags() if tag.lower() in {x.lower() for x in up.get(t.lower(), [])}),
+                  key=str.lower)
 
 
 def descendants(tag: str) -> list[str]:
-    """Every tag under `tag`, at any depth (parents before their children)."""
+    """Every tag under `tag`, at any depth (each once, nearest first)."""
     up = _parent_map()
     under: dict[str, list[str]] = {}
     for t in sorted(known_tags(), key=str.lower):
-        under.setdefault(up.get(t.lower(), "").lower(), []).append(t)
+        for parent in up.get(t.lower(), []):
+            under.setdefault(parent.lower(), []).append(t)
     found, todo, seen = [], list(under.get(tag.lower(), [])), {tag.lower()}
     while todo:
         t = todo.pop(0)
@@ -284,25 +315,63 @@ def descendants(tag: str) -> list[str]:
 
 def parents() -> list[str]:
     """The tags that have children, alphabetical."""
-    return sorted(set(_parent_map().values()), key=str.lower)
+    return sorted({x for ps in _parent_map().values() for x in ps}, key=str.lower)
+
+
+def _check_parent(tag: str, parent: str) -> str:
+    """`parent` cleaned and spelled as stored. Raises ValueError if it's
+    the tag itself or one of the tags under it (that would be a loop)."""
+    parent = _spelled(clean(parent))
+    if parent.lower() == tag.lower() or parent.lower() in {d.lower() for d in descendants(tag)}:
+        raise ValueError(f"“{parent}” is under “{_spelled(tag)}”, so it can't be its parent.")
+    if _entry(parent) is None:
+        _info()[parent] = _new_entry()  # a new tag, only a heading so far
+    return parent
+
+
+def add_parent(tag: str, parent: str):
+    """Puts `tag` under `parent` too (it keeps its other parents). Raises
+    ValueError for a loop (see _check_parent)."""
+    parent = _check_parent(tag, parent)
+    entry = _entry_for_edit(tag)
+    if parent.lower() not in {x.lower() for x in entry["parents"]}:
+        entry["parents"].append(parent)
+    _save_info()
+
+
+def remove_parent(tag: str, parent: str):
+    """Takes `tag` out from under `parent` (its other parents stay)."""
+    entry = _entry(tag)
+    if entry:
+        entry["parents"] = [x for x in entry["parents"] if x.lower() != parent.lower()]
+        _save_info()
+
+
+def move_parent(tag: str, old: str, new: str):
+    """Moves `tag` from under `old` to under `new` ("" for either = the
+    top level): what dragging it in All tags does. Raises ValueError for a
+    loop, changing nothing."""
+    if new:
+        new = _check_parent(tag, new)
+    entry = _entry_for_edit(tag)
+    kept = [x for x in entry["parents"] if x.lower() != (old or "").lower()]
+    if new and new.lower() not in {x.lower() for x in kept}:
+        kept.append(new)
+    entry["parents"] = kept
+    _save_info()
 
 
 def set_parent(tag: str, parent: str):
-    """Puts `tag` under `parent` ("" = no parent). Raises ValueError if
-    `parent` is the tag itself or one of its children (a loop)."""
-    parent = _spelled(clean(parent)) if parent.strip() else ""
-    if parent:
-        if parent.lower() == tag.lower() or parent.lower() in {d.lower() for d in descendants(tag)}:
-            raise ValueError(f"“{parent}” is under “{tag}”, so it can't be its parent.")
-        if _entry(parent) is None:
-            _info()[parent] = _new_entry()  # a new tag, only a heading so far
-    _entry_for_edit(tag)["parent"] = parent
+    """Makes `parent` the tag's only parent ("" = no parents). Raises
+    ValueError for a loop."""
+    parent = _check_parent(tag, parent) if parent.strip() else ""
+    _entry_for_edit(tag)["parents"] = [parent] if parent else []
     _save_info()
 
 
 def rename(tag: str, new: str) -> str:
     """Renames `tag` everywhere: on every card that has it, in the tag
-    info, and as the parent of the tags under it. Returns the new name as
+    info, and as a parent of the tags under it. Returns the new name as
     stored. Raises ValueError for an empty name or one another tag
     already has (changing only upper / lower case is fine)."""
     new = clean(new)
@@ -320,8 +389,7 @@ def rename(tag: str, new: str) -> str:
     for key in [k for k in info if k.lower() == tag.lower()]:
         info[new] = info.pop(key)
     for entry in info.values():
-        if entry["parent"].lower() == tag.lower():
-            entry["parent"] = new
+        entry["parents"] = [new if x.lower() == tag.lower() else x for x in entry["parents"]]
     if changed_cards:
         _save()
     _save_info()
@@ -330,15 +398,19 @@ def rename(tag: str, new: str) -> str:
 
 def delete(tag: str) -> int:
     """Deletes the tag: every card loses it, and the tags under it move up
-    to its parent. Returns how many cards had it."""
+    to its parents. Returns how many cards had it."""
     count = sum(1 for name in list(_data()) if _take(name, tag))
     info = _info()
-    parent = parent_of(tag)
+    up = parents_of(tag)
     for key in [k for k in info if k.lower() == tag.lower()]:
         del info[key]
     for entry in info.values():
-        if entry["parent"].lower() == tag.lower():
-            entry["parent"] = parent
+        if any(x.lower() == tag.lower() for x in entry["parents"]):
+            merged = []
+            for x in [*entry["parents"], *up]:
+                if x.lower() != tag.lower() and x.lower() not in {m.lower() for m in merged}:
+                    merged.append(x)
+            entry["parents"] = merged
     if count:
         _save()
     _save_info()

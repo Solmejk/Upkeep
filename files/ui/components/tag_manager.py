@@ -1,37 +1,62 @@
 """TagManagerPanel: every tag you've made (Settings → Tagger → All tags),
-as a tree by parent tag, with how many cards have each. Drag a tag onto
-another to put it under that one ("Saboteur" under "Card advantage"), or
-onto the empty space below to give it no parent. Click a tag to rename it,
-choose its parent and write a short description, shown when you hover the
-tag in the tag window, give it a rule (a search: every card it finds in
-your collection and decks gets the tag, see logic.tag_rules), or delete it
-(every card loses it). New tags
-can be made here too, e.g. a parent that's only a heading. Every change
-is saved right away (models.card_tags).
+as a tree by parent tag (collapsed at first), with how many cards have
+each, and at the top how many cards are tagged.
+
+A tag can have several parents ("Saboteur" under both "Card advantage"
+and "Combat"); it then shows under each. Drag a tag onto another to move
+it there (from the parent it was dragged out from), hold Ctrl while
+dropping to add that parent and keep the others, or drop it on the empty
+space to take it out of the parent it was under.
+
+Click a tag to rename it, edit its parents, write a short description
+(shown when you hover the tag in the tag window), give it a rule (a
+search: every card it finds in your collection and decks gets the tag,
+see logic.tag_rules), or delete it (every card loses it). New tags can be
+made here too, e.g. a parent that's only a heading. Every change is saved
+right away (models.card_tags).
 """
 
 from PySide6.QtCore import QTimer, Qt, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView, QComboBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton,
-    QTreeWidget,
-    QTreeWidgetItem, QVBoxLayout, QWidget,
+    QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
 from core.text_format import plural
 from logic import card_search, tag_rules
 from models import card_tags
 from ui import theme
+from ui.components.tag_dialog import OWN_CHIP_STYLE
+from ui.flow_layout import FlowLayout
+from ui.layout_utils import clear_layout
 
 _TAG_ROLE = Qt.UserRole
 
 
+def _tree_parent(item) -> str:
+    """The tag `item` sits under in the tree ("" = top level)."""
+    return item.parent().data(0, _TAG_ROLE) if item is not None and item.parent() else ""
+
+
+def _path(item) -> tuple:
+    """Where `item` is in the tree: its tags from the top, lowercased —
+    a tag with several parents is in the tree more than once."""
+    path = []
+    while item is not None:
+        path.append(item.data(0, _TAG_ROLE).lower())
+        item = item.parent()
+    return tuple(reversed(path))
+
+
 class _TagTree(QTreeWidget):
     """The tag tree, with drag and drop: dropping a tag onto another puts it
-    under that tag, between two tags puts it next to them (same parent),
-    on the empty space gives it no parent. It only reports the move
-    (moved); the panel saves it and rebuilds the tree."""
+    under that tag, between two tags puts it next to them (under their
+    parent), on the empty space takes it out. It moves the tag away from
+    the parent it was dragged out from — with Ctrl held it adds the new
+    parent and keeps the old one. It only reports the move (moved); the
+    panel saves it and rebuilds the tree."""
 
-    moved = Signal(str, str)  # tag, new parent ("" = none)
+    moved = Signal(str, str, str, bool)  # tag, from parent, to parent ("" = top), keep the old one
 
     def __init__(self):
         super().__init__()
@@ -49,13 +74,14 @@ class _TagTree(QTreeWidget):
         target = self.itemAt(event.position().toPoint())
         position = self.dropIndicatorPosition()
         if target is None or position == QAbstractItemView.OnViewport:
-            parent = ""
+            new = ""
         elif position == QAbstractItemView.OnItem:
-            parent = target.data(0, _TAG_ROLE)
+            new = target.data(0, _TAG_ROLE)
         else:  # above / below: a sibling of the target
-            parent = target.parent().data(0, _TAG_ROLE) if target.parent() else ""
-        tag = dragged.data(0, _TAG_ROLE)
-        QTimer.singleShot(0, lambda: self.moved.emit(tag, parent))  # after Qt's drag has ended
+            new = _tree_parent(target)
+        tag, old = dragged.data(0, _TAG_ROLE), _tree_parent(dragged)
+        keep = bool(event.modifiers() & Qt.ControlModifier)
+        QTimer.singleShot(0, lambda: self.moved.emit(tag, old, new, keep))  # after Qt's drag has ended
 
 
 class TagManagerPanel(QWidget):
@@ -63,18 +89,25 @@ class TagManagerPanel(QWidget):
         super().__init__()
         self.app = app
         self._selected = ""  # the tag being edited
+        self._selected_path = ()  # ... and where in the tree (it can be in several places)
+        self._expanded: set[tuple] = set()  # the open branches, kept across rebuilds
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(10)
 
-        note = QLabel("Tags belong to the card name. Drag a tag onto another to put it under that one "
-                      "(drop it on the empty space to take it out). Click a tag to rename it, pick its "
-                      "parent or write a short description — shown when you hover the tag in the tag "
-                      "window. Searching tag: for a tag also finds the cards with the tags under it. "
-                      "A rule tags every card it finds automatically, now and whenever your collection "
-                      "or decks are loaded; take the tag off a card by hand and the rule leaves that "
-                      "card alone.")
+        self._summary = QLabel()
+        self._summary.setObjectName("settingsSectionTitle")
+        layout.addWidget(self._summary)
+
+        note = QLabel("Tags belong to the card name. Drag a tag onto another to move it under that one; "
+                      "hold Ctrl as you drop to add it there and keep its other parents — a tag can have "
+                      "several. Drop it on the empty space to take it out. Click a tag to rename it, edit "
+                      "its parents, write a short description (shown when you hover the tag in the tag "
+                      "window), give it a rule or delete it. Searching tag: for a tag also finds the cards "
+                      "with the tags under it. A rule tags every card it finds automatically, now and "
+                      "whenever your collection or decks are loaded; take the tag off a card by hand and "
+                      "the rule leaves that card alone.")
         note.setObjectName("settingsDescription")
         note.setWordWrap(True)
         layout.addWidget(note)
@@ -97,6 +130,8 @@ class TagManagerPanel(QWidget):
         self._tree.setColumnWidth(1, 60)
         self._tree.setColumnWidth(2, 300)
         self._tree.itemSelectionChanged.connect(self._selection_changed)
+        self._tree.itemExpanded.connect(lambda item: self._expanded.add(_path(item)))
+        self._tree.itemCollapsed.connect(lambda item: self._expanded.discard(_path(item)))
         layout.addWidget(self._tree, 1)
 
         self._editor = QWidget()
@@ -106,9 +141,15 @@ class TagManagerPanel(QWidget):
         self._name.setPlaceholderText("Tag name — Enter to rename")
         self._name.editingFinished.connect(self._rename)
         form.addRow("Name", self._name)
-        self._parent = QComboBox()
-        self._parent.activated.connect(self._parent_chosen)
-        form.addRow("Parent", self._parent)
+        parents_row = QHBoxLayout()
+        self._parents_box = QWidget()
+        self._parents = FlowLayout(self._parents_box, margin=0, spacing=6)
+        parents_row.addWidget(self._parents_box, 1)
+        self._add_parent = QComboBox()
+        self._add_parent.setToolTip("Put this tag under another one too")
+        self._add_parent.activated.connect(self._parent_chosen)
+        parents_row.addWidget(self._add_parent)
+        form.addRow("Parents", parents_row)
         self._description = QLineEdit()
         self._description.setMaxLength(card_tags.MAX_DESCRIPTION_LENGTH)
         self._description.setPlaceholderText("Short description, shown when you hover the tag")
@@ -157,35 +198,65 @@ class TagManagerPanel(QWidget):
 
     # ---------------------------------------------------------------- view
     def reload(self):
-        """Rebuilds the tree (keeping the selected tag selected)."""
+        """Rebuilds the tree: collapsed, except the branches you opened and
+        the way to the selected tag, which stays selected."""
         counts = card_tags.known_tags()
-        keep = self._selected
+        keep, keep_path = self._selected, self._selected_path
         self._tree.blockSignals(True)
         self._tree.clear()
+        selected = first = None
 
-        def add(parent_item, parent_tag):
+        def add(parent_item, parent_tag, path):
+            nonlocal selected, first
             for tag in card_tags.children_of(parent_tag):
+                if tag.lower() in path:
+                    continue  # (a loop in a hand-edited file)
                 rule = card_tags.rule_of(tag)
                 item = QTreeWidgetItem([tag, str(counts.get(tag, 0)), card_tags.description_of(tag), rule])
-                item.setToolTip(3, rule)
                 item.setData(0, _TAG_ROLE, tag)
                 item.setTextAlignment(1, Qt.AlignRight | Qt.AlignVCenter)
                 item.setToolTip(2, card_tags.description_of(tag))
+                item.setToolTip(3, rule)
                 (parent_item.addChild if parent_item else self._tree.addTopLevelItem)(item)
-                add(item, tag)
+                item_path = (*path, tag.lower())
+                add(item, tag, item_path)
+                if item_path in self._expanded:
+                    item.setExpanded(True)
                 if tag.lower() == keep.lower():
-                    self._tree.setCurrentItem(item)
+                    first = first or item
+                    if item_path == keep_path:
+                        selected = item
 
-        add(None, "")
-        self._tree.expandAll()
+        add(None, "", ())
+        selected = selected or first
+        if selected is not None:
+            self._tree.setCurrentItem(selected)
+            up = selected.parent()
+            while up is not None:  # show it
+                up.setExpanded(True)
+                self._expanded.add(_path(up))
+                up = up.parent()
         self._tree.blockSignals(False)
         self._empty.setVisible(not counts)
         self._tree.setVisible(bool(counts))
+        self._update_summary(counts)
         self._selection_changed()
+
+    def _update_summary(self, counts):
+        text = f"{plural(card_tags.tagged_card_count(), 'unique card')} tagged"
+        if self.app is not None and self.app.is_logged_in:
+            owned = {c.name for c in self.app.collection.cards if not c.printing.is_land}
+            if owned:
+                done = len(owned & card_tags.tagged_names())
+                text += f" · {done:,} of the {len(owned):,} unique non-land cards in your collection"
+        text += f" · {plural(len(counts), 'tag')}"
+        self._summary.setText(text)
 
     def _selection_changed(self):
         item = self._tree.currentItem()
-        self._selected = item.data(0, _TAG_ROLE) if item and item.isSelected() else ""
+        selected = item is not None and item.isSelected()
+        self._selected = item.data(0, _TAG_ROLE) if selected else ""
+        self._selected_path = _path(item) if selected else ()
         self._editor.setVisible(bool(self._selected))
         self._error.hide()
         self._rule_status.hide()
@@ -193,16 +264,33 @@ class TagManagerPanel(QWidget):
             return
         tag = self._selected
         self._name.setText(tag)
-        # its parent can be any tag except itself and the tags under it
-        blocked = {t.lower() for t in [tag, *card_tags.descendants(tag)]}
-        self._parent.clear()
-        self._parent.addItem("No parent", "")
-        for other in sorted(card_tags.known_tags(), key=str.lower):
-            if other.lower() not in blocked:
-                self._parent.addItem(" › ".join(card_tags.lineage(other)), other)
-        self._parent.setCurrentIndex(max(self._parent.findData(card_tags.parent_of(tag)), 0))
+        self._fill_parents(tag)
         self._description.setText(card_tags.description_of(tag))
         self._rule.setText(card_tags.rule_of(tag))
+
+    def _fill_parents(self, tag: str):
+        """The tag's parents as chips (click one to take the tag out of it)
+        and a list to add another — any tag but itself and those under it."""
+        clear_layout(self._parents)
+        current = card_tags.parents_of(tag)
+        for parent in current:
+            chip = QPushButton(f"{parent}  ✕")
+            chip.setCursor(Qt.PointingHandCursor)
+            chip.setToolTip(f"Take “{tag}” out of “{parent}”")
+            chip.setAutoDefault(False)
+            chip.setStyleSheet(OWN_CHIP_STYLE)
+            chip.clicked.connect(lambda _=False, p=parent: self._remove_parent(p))
+            self._parents.addWidget(chip)
+        if not current:
+            none = QLabel("None — it's at the top")
+            none.setStyleSheet(f"color: {theme.MUTED};")
+            self._parents.addWidget(none)
+        blocked = {t.lower() for t in [tag, *card_tags.descendants(tag), *current]}
+        self._add_parent.clear()
+        self._add_parent.addItem("Add a parent…", "")
+        for other in sorted(card_tags.known_tags(), key=str.lower):
+            if other.lower() not in blocked:
+                self._add_parent.addItem(other, other)
 
     # ------------------------------------------------------------ actions
     def _create(self):
@@ -211,23 +299,42 @@ class TagManagerPanel(QWidget):
         except ValueError:
             return
         self._new_input.clear()
-        self._selected = tag
+        self._selected, self._selected_path = tag, ()
         self.reload()
 
     def _parent_chosen(self):
-        if self._selected:
-            self._moved(self._selected, self._parent.currentData() or "")
+        parent = self._add_parent.currentData()
+        if self._selected and parent:
+            self._change_parents(lambda: card_tags.add_parent(self._selected, parent), self._selected, parent)
 
-    def _moved(self, tag: str, parent: str):
-        if parent.lower() == card_tags.parent_of(tag).lower():
+    def _remove_parent(self, parent: str):
+        self._change_parents(lambda: card_tags.remove_parent(self._selected, parent), self._selected, "")
+
+    def _moved(self, tag: str, old: str, new: str, keep: bool):
+        if (old or "").lower() == (new or "").lower():
             return
-        self._selected = tag
+        if keep:
+            if not new:
+                return  # (Ctrl-dropping on the empty space: nothing to add)
+            change = lambda: card_tags.add_parent(tag, new)  # noqa: E731
+        else:
+            change = lambda: card_tags.move_parent(tag, old, new)  # noqa: E731
+        self._change_parents(change, tag, new)
+
+    def _change_parents(self, change, tag: str, shown_under: str):
+        """Runs `change` (a card_tags parents edit), then rebuilds the tree
+        with `tag` selected where it now sits under `shown_under`."""
         try:
-            card_tags.set_parent(tag, parent)
+            change()
         except ValueError as e:
             self.reload()
             self._show_error(str(e))
             return
+        self._selected = tag
+        self._selected_path = ()
+        if shown_under:  # select it under the parent it just got, not the first place it shows
+            chain = next((c for c in card_tags.paths_to(shown_under)), [shown_under])
+            self._selected_path = (*(c.lower() for c in chain), tag.lower())
         self.reload()
 
     def _rename(self):
@@ -235,7 +342,11 @@ class TagManagerPanel(QWidget):
         if not self._selected or new.strip() == self._selected:
             return
         try:
-            self._selected = card_tags.rename(self._selected, new)
+            renamed = card_tags.rename(self._selected, new)
+            was, now = self._selected.lower(), renamed.lower()
+            self._expanded = {tuple(now if part == was else part for part in path) for path in self._expanded}
+            self._selected_path = tuple(now if part == was else part for part in self._selected_path)
+            self._selected = renamed
         except ValueError as e:
             self._show_error(str(e))
             return
@@ -278,13 +389,13 @@ class TagManagerPanel(QWidget):
         children = card_tags.children_of(tag)
         text = f"Delete the tag “{tag}”? {plural(count, 'card')} will lose it."
         if children:
-            parent = card_tags.parent_of(tag)
+            up = card_tags.parents_of(tag)
             text += (f" The tags under it ({', '.join(children)}) move up to "
-                     + (f"“{parent}”." if parent else "the top."))
+                     + (", ".join(f"“{p}”" for p in up) + "." if up else "the top."))
         if QMessageBox.question(self, "Delete tag", text) != QMessageBox.Yes:
             return
         card_tags.delete(tag)
-        self._selected = ""
+        self._selected, self._selected_path = "", ()
         self.reload()
 
     def _show_error(self, text: str):

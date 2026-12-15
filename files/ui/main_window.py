@@ -206,10 +206,12 @@ class MainWindow(QMainWindow):
 
     def _start_tagger(self):
         """Settings → Tagger: one collection card per untagged card name
-        (its first version), in random order, shown one at a time."""
+        (its first version), in random order, shown one at a time. Lands
+        are left out (an MDFC with a spell on the front is not a land)."""
         first = {}
         for tile in merge_languages(self.app.collection.cards):
-            first.setdefault(tile.name, tile)
+            if not tile.printing.is_land:
+                first.setdefault(tile.name, tile)
         self._tagger_queue = [first[name] for name in card_tags.untagged(first)]
         random.shuffle(self._tagger_queue)
         self._next_tagger_card()

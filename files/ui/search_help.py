@@ -105,10 +105,12 @@ name.</p>
 ])}
 
 {_section("Your tags", [
-    ("tag:ramp", "has a tag containing \"ramp\" (add tags with the tag button on a card's popout)"),
-    ('tag="to trade"', "has exactly this tag (any upper/lower case)"),
+    ("tag:ramp", "has the tag \"ramp\" — the whole tag, any upper/lower case; not \"ramp artifact\" "
+                 "(add tags with the tag button on a card's popout)"),
+    ('tag:"to trade"', "a tag of several words goes in quotes"),
+    ("tag:/ramp/", "a regex matches part of a tag: \"ramp\", \"ramp artifact\", …"),
     ("tag:ramp tag:cheap &nbsp; tag:ramp or tag:draw", "several tags: both / either"),
-    ('tag="card advantage"', "a tag also finds cards with the tags under it (set parents in Settings → Tagger → All tags)"),
+    ('tag:"card advantage"', "a tag also finds cards with the tags under it (set parents in Settings → Tagger → All tags)"),
     ("is:tagged &nbsp; -is:tagged", "has any tag / no tags yet"),
 ])}
 
@@ -157,7 +159,7 @@ are the start / end of each line of rules text. Try patterns out at
     ("o:/{t}: add/", "mana abilities (<code>{T}</code> is the tap symbol)"),
     ("o:/~ deals/", "<code>~</code> is just a character in a regex — write the name or <code>.*</code>"),
     ("t:/^legendary (artifact|enchantment)/", "type line starts like this"),
-    ("tag:/^ramp$/", "has exactly the tag \"ramp\""),
+    ("tag:/^ramp/", "has a tag starting with \"ramp\""),
 ])}
 
 <p style='color:{_MUTED};'>Things to know: a regex can't contain <code>/</code>

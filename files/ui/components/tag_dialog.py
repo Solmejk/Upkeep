@@ -190,8 +190,7 @@ class TagDialog(QDialog):
         self._filter.clear()
         self._filter.addItem("All tags", "")
         for parent in parents:
-            depth = len(card_tags.lineage(parent)) - 1
-            self._filter.addItem("    " * depth + parent, parent)
+            self._filter.addItem(parent, parent)
         index = self._filter.findData(wanted)
         self._filter.setCurrentIndex(max(index, 0))
         self._filter.blockSignals(False)
@@ -202,9 +201,9 @@ def _tooltip(tag: str, action: str) -> str:
     """Hover text for a tag chip: its parents, its description, then what a
     click does."""
     lines = []
-    chain = card_tags.lineage(tag)
-    if len(chain) > 1:
-        lines.append(escape(" › ".join(chain)))
+    for chain in card_tags.paths_to(tag):  # one line per parent path
+        if len(chain) > 1:
+            lines.append(escape(" › ".join(chain)))
     description = card_tags.description_of(tag)
     if description:
         lines.append(f"<b>{escape(description)}</b>")
