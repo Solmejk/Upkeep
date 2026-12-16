@@ -159,9 +159,9 @@ def test_rate_limiter_spaces_requests_across_threads():
     lock = threading.Lock()
 
     def worker():
-        limiter.wait()
+        let_through = limiter.wait()  # (timed by the limiter: a stamp taken here could be delayed by the scheduler)
         with lock:
-            stamps.append(time.monotonic())
+            stamps.append(let_through)
 
     threads = [threading.Thread(target=worker) for _ in range(5)]
     for t in threads:
@@ -170,7 +170,7 @@ def test_rate_limiter_spaces_requests_across_threads():
         t.join()
     stamps.sort()
     gaps = [b - a for a, b in zip(stamps, stamps[1:])]
-    assert min(gaps) >= 0.04  # a little timer slack
+    assert min(gaps) >= 0.05  # never closer than the interval, however the threads are scheduled
 
 
 def test_moxfield_interval_keeps_under_one_per_second():
@@ -228,3 +228,21 @@ def test_secret_store_keychain_marker_elsewhere_reads_as_missing(tmp_path, monke
     path = tmp_path / "s.bin"
     path.write_bytes(b"KEYCHAIN1:")
     assert secret_store.load(path) is None
+
+
+def test_rate_limiter_an_overshooting_sleep_never_squeezes_requests(monkeypatch):
+    """A busy machine can oversleep one caller; the next must still wait a
+    full interval after it (what failed on GitHub's Mac runners)."""
+    clock = [100.0]
+    oversleep = [0.07]  # only the first sleep runs late
+
+    def sleep(seconds):
+        late = oversleep.pop() if oversleep else 0.0
+        clock[0] += seconds + late
+    monkeypatch.setattr(rate_limit.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(rate_limit.time, "sleep", sleep)
+    limiter = rate_limit.RateLimiter(interval=0.05)
+    stamps = [limiter.wait() for _ in range(4)]
+    gaps = [b - a for a, b in zip(stamps, stamps[1:])]
+    assert gaps[0] >= 0.05 + 0.07 - 1e-9  # the late one
+    assert min(gaps) >= 0.05 - 1e-9

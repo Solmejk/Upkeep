@@ -19,19 +19,25 @@ class RateLimiter:
             interval = 1.0 / max_per_second
         self._interval = interval
         self._lock = threading.Lock()
-        self._next_slot = 0.0
+        self._last = float("-inf")  # when the last caller was let through (monotonic)
 
     @property
     def interval(self) -> float:
         return self._interval
 
-    def wait(self):
+    def wait(self) -> float:
         """Blocks the calling thread until its turn: call immediately
-        before each outbound request."""
+        before each outbound request. Returns the moment it was let through
+        (time.monotonic()).
+
+        The wait happens while holding the lock, and the next turn counts
+        from when the previous caller was actually let through, not from
+        when it was due: a sleep that overshoots (a busy machine) then only
+        delays the following callers, it can never squeeze two requests
+        closer together than the interval."""
         with self._lock:
-            now = time.monotonic()
-            start = max(now, self._next_slot)
-            self._next_slot = start + self._interval
-            delay = start - now
-        if delay > 0:
-            time.sleep(delay)
+            delay = self._last + self._interval - time.monotonic()
+            if delay > 0:
+                time.sleep(delay)
+            self._last = time.monotonic()
+            return self._last
