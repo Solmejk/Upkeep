@@ -38,3 +38,29 @@ def make_entry(name: str, *, set_code: str = "tst", cn: str = "1", type_line: st
 @pytest.fixture
 def entry():
     return make_entry
+
+
+class FakeKeychain:
+    """Stands in for the keyring package (the macOS Keychain) in tests."""
+
+    def __init__(self):
+        self.items = {}
+
+    def set_password(self, service, account, text):
+        self.items[(service, account)] = text
+
+    def get_password(self, service, account):
+        return self.items.get((service, account))
+
+    def delete_password(self, service, account):
+        del self.items[(service, account)]
+
+
+@pytest.fixture(autouse=True)
+def _no_real_keychain(monkeypatch):
+    """On macOS, secrets go to the Keychain: tests get an in-memory one,
+    never your real Keychain (elsewhere nothing changes)."""
+    if sys.platform == "darwin":
+        from services import secret_store
+        keychain = FakeKeychain()
+        monkeypatch.setattr(secret_store, "_keyring", lambda: keychain)
