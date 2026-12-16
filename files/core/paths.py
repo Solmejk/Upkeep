@@ -49,6 +49,8 @@ SESSION_PATH = CACHE_DIR / "session.json"
 SAVED_AVAILABILITY_DECKS_PATH = CACHE_DIR / "saved_availability_decks.json"
 SYNC_LOG_PATH = CACHE_DIR / "sync_log.txt"
 COLLECTION_PRICES_PATH = CACHE_DIR / "collection_prices.json"  # Scryfall prices, see scryfall_prices.py
+SETS_PATH = CACHE_DIR / "scryfall_sets.json"  # every set's size, see logic.set_completion
+SET_CARDS_DIR = CACHE_DIR / "set_cards"  # each opened set's cards, one JSON per set
 
 # User-created data — NOT cache: clear_cache never touches this folder.
 DATA_DIR = USER_ROOT / "data"

@@ -299,6 +299,19 @@ def all_paper_printings(scryfall_id: str) -> list[dict]:
                   order="released", direction="desc")
 
 
+SETS_URL = "https://api.scryfall.com/sets"
+
+
+def all_sets(timeout: int = 20) -> list[dict]:
+    """Every set Scryfall knows (one request: the list isn't paged), as
+    Scryfall set objects — code, name, set_type, released_at, card_count,
+    printed_size (the number printed on the cards, when known), digital,
+    parent_set_code, icon_svg_uri. Raises on errors."""
+    response = _get(SETS_URL, None, timeout)
+    response.raise_for_status()
+    return response.json().get("data", [])
+
+
 def parse_price(value) -> float | None:
     """A Scryfall price ("1.23", or None / "" when there's none) as a number."""
     return float(value) if value not in (None, "") else None

@@ -5,8 +5,12 @@ see ui.components.card_grid_view for the grid itself.
 
 from PySide6.QtCore import Signal, QPoint
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
+    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QStackedWidget,
 )
+
+from ui.components.section_card import add_page_header
+from ui.components.set_cards_page import SetCardsPage
+from ui.components.set_completion_panel import SetCompletionPanel
 
 from logic import availability
 from logic import card_sort
@@ -67,6 +71,16 @@ class CollectionScreen(QWidget):
         header.setObjectName("screenTitle")
         header_layout.addWidget(header)
         header_layout.addStretch()
+
+        # Set completion (the real collection only): its own page, built on first open
+        self._sets_page = None
+        self._set_cards_page = None  # the set opened from it
+        if cards is None:
+            sets_btn = QPushButton("Set completion")
+            sets_btn.setObjectName("backButton")  # the outlined (secondary) look
+            sets_btn.clicked.connect(self._open_sets)
+            header_layout.addWidget(sets_btn)
+            header_layout.addSpacing(8)
 
         self._refresh_btn = QPushButton("Refresh collection")
         self._refresh_btn.setEnabled(app.is_logged_in)
@@ -156,9 +170,39 @@ class CollectionScreen(QWidget):
         self._grid.card_clicked.connect(self.card_clicked.emit)
         self._grid.entry_menu_requested.connect(self.entry_menu_requested.emit)
         self._page = StickyHeaderPage(top, self._grid)
-        outer.addWidget(self._page, 1)
+        self._pages = QStackedWidget()  # the cards, and Set completion
+        self._pages.addWidget(self._page)
+        outer.addWidget(self._pages, 1)
 
         self._render_stats()
+
+    def _open_sets(self):
+        """Shows the Set completion page (building it the first time)."""
+        if self._sets_page is None:
+            page = QWidget()
+            layout = QVBoxLayout(page)
+            layout.setContentsMargins(40, 30, 40, 40)
+            layout.setSpacing(16)
+            add_page_header(layout, "Set completion", lambda: self._pages.setCurrentWidget(self._page))
+            panel = SetCompletionPanel(self._cards)
+            panel.set_opened.connect(self._show_set)
+            layout.addWidget(panel, 1)
+            self._sets_page = page
+            self._pages.addWidget(page)
+        self._pages.setCurrentWidget(self._sets_page)
+
+    def _show_set(self, row):
+        """A set double-clicked on Set completion: its own page — every card
+        in it, the ones you're missing greyed out (SetCardsPage)."""
+        if self._set_cards_page is not None:
+            self._pages.removeWidget(self._set_cards_page)
+            self._set_cards_page.deleteLater()
+        page = SetCardsPage(row, self._cards)
+        page.back_requested.connect(lambda: self._pages.setCurrentWidget(self._sets_page))
+        page.card_clicked.connect(self.card_clicked.emit)
+        self._set_cards_page = page
+        self._pages.addWidget(page)
+        self._pages.setCurrentWidget(page)
 
     def set_cards(self, cards: list, extra_stats: str | None = None):
         """Replaces the shown cards in place (e.g. a card removed from a

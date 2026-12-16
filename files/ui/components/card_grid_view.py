@@ -34,6 +34,7 @@ FOIL_COLOR = QColor("#9b59b6")  # purple, gradient start
 FOIL_COLOR2 = QColor("#f1c40f")  # yellow, gradient end
 FOIL_ALPHA = 50  # Foil transparency
 STATUS_ALPHA = 90  # status tint (tint_fn) — same strength as ImageTile's status_color
+DIM_ALPHA = 170  # dim_fn: how dark a dimmed card is (e.g. a card you don't own, see SetCardsPage)
 
 
 class CollectionModel(QAbstractListModel):
@@ -89,6 +90,7 @@ class CardThumbnailDelegate(QStyledItemDelegate):
         super().__init__(parent)
         self._view = None
         self.tint_fn = None  # entry -> QColor | None: status wash + hover border color
+        self.dim_fn = None  # entry -> bool: darken the image, grey caption
         self.set_cell_width(CELL_WIDTH)
 
     def set_cell_width(self, width: int):
@@ -153,6 +155,12 @@ class CardThumbnailDelegate(QStyledItemDelegate):
             wash.setAlpha(STATUS_ALPHA)
             paint_tint_overlay(painter, QRectF(x, img_y, pixmap.width(), pixmap.height()), IMAGE_RADIUS, wash)
 
+        dimmed = bool(self.dim_fn and self.dim_fn(entry))
+        if dimmed:
+            shade = QColor(theme.PAGE_BG)
+            shade.setAlpha(DIM_ALPHA)
+            paint_tint_overlay(painter, QRectF(x, img_y, pixmap.width(), pixmap.height()), IMAGE_RADIUS, shade)
+
         # Hover border around image (in the status color, if tinted)
         if option.state & QStyle.State_MouseOver:
             painter.save()
@@ -169,7 +177,7 @@ class CardThumbnailDelegate(QStyledItemDelegate):
         
         # Caption
         painter.save()
-        painter.setPen(QColor(theme.TEXT))
+        painter.setPen(QColor(theme.DIMMED if dimmed else theme.TEXT))
         font = painter.font()
         font.setBold(True)
         font.setPointSize(9)
@@ -247,10 +255,11 @@ class CardGridView(QListView):
     card_clicked = Signal(object)  # a tile was clicked: its Copies
     entry_menu_requested = Signal(object, QPoint)  # right-click: raw entry + global position
 
-    def __init__(self, parent=None, cell_width: int = CELL_WIDTH, tint_fn=None):
+    def __init__(self, parent=None, cell_width: int = CELL_WIDTH, tint_fn=None, dim_fn=None):
         """cell_width: width of each card cell in pixels (height follows
         from card proportions). tint_fn: optional entry -> QColor | None,
-        a translucent status wash over that card's image."""
+        a translucent status wash over that card's image. dim_fn: optional
+        entry -> bool, darkens that card (e.g. one you don't own)."""
         super().__init__(parent)
         self.setViewMode(QListView.IconMode)
         self.setResizeMode(QListView.Adjust)
@@ -263,6 +272,7 @@ class CardGridView(QListView):
         self._delegate = CardThumbnailDelegate(self)
         self._delegate.set_cell_width(cell_width)
         self._delegate.tint_fn = tint_fn
+        self._delegate.dim_fn = dim_fn
         self._delegate.attach_view(self)
         self.setItemDelegate(self._delegate)
 

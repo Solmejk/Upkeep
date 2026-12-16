@@ -48,7 +48,18 @@ class BackgroundTask(QRunnable):
             self.signals.finished.emit(result)
 
 
-def run_in_background(fn, keep_alive_list, on_finished=None, on_failed=None):
+_quick_pool = None  # see run_in_background(quick=True)
+
+
+def _quick() -> QThreadPool:
+    global _quick_pool
+    if _quick_pool is None:
+        _quick_pool = QThreadPool()
+        _quick_pool.setMaxThreadCount(2)
+    return _quick_pool
+
+
+def run_in_background(fn, keep_alive_list, on_finished=None, on_failed=None, quick: bool = False):
     """Submit fn to the shared QThreadPool.
 
     keep_alive_list: a list the caller owns, holding task references for the
@@ -56,6 +67,10 @@ def run_in_background(fn, keep_alive_list, on_finished=None, on_failed=None):
     on_finished/on_failed should be bound methods of a QObject (e.g. a
     QWidget), not plain functions/lambdas — only those get correctly queued
     onto the main thread for cross-thread signal delivery.
+    quick: run on a small pool of its own instead of the shared one — for
+    a short fetch the user is waiting on, which would otherwise wait
+    behind the card images (ImageLoader) and deck loads filling the
+    shared pool's threads.
     """
     task = BackgroundTask(fn)
     keep_alive_list.append(task)
@@ -63,5 +78,5 @@ def run_in_background(fn, keep_alive_list, on_finished=None, on_failed=None):
         task.signals.finished.connect(on_finished)
     if on_failed:
         task.signals.failed.connect(on_failed)
-    QThreadPool.globalInstance().start(task)
+    (_quick() if quick else QThreadPool.globalInstance()).start(task)
     return task
