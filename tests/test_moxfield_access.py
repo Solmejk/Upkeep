@@ -182,3 +182,49 @@ def test_secret_store_unreadable_file_reads_as_missing(tmp_path):
     path = tmp_path / "s.bin"
     path.write_bytes(b"DPAPI1:not really encrypted")
     assert secret_store.load(path) is None
+
+
+class _FakeKeychain:
+    """Stands in for the keyring package (the macOS Keychain)."""
+
+    def __init__(self, fail=False):
+        self.items, self.fail = {}, fail
+
+    def set_password(self, service, account, text):
+        if self.fail:
+            raise RuntimeError("no keychain")
+        self.items[(service, account)] = text
+
+    def get_password(self, service, account):
+        return self.items.get((service, account))
+
+    def delete_password(self, service, account):
+        del self.items[(service, account)]
+
+
+def test_secret_store_macos_keeps_the_secret_in_the_keychain(tmp_path, monkeypatch):
+    keychain = _FakeKeychain()
+    monkeypatch.setattr(secret_store, "_keyring", lambda: keychain)
+    path = tmp_path / "s.bin"
+    secret_store.save(path, "my-agent/1.0")
+    assert path.read_bytes() == b"KEYCHAIN1:"  # the file holds no secret
+    assert list(keychain.items.values()) == ["my-agent/1.0"]
+    assert secret_store.load(path) == "my-agent/1.0"
+    secret_store.delete(path)
+    assert not path.exists() and not keychain.items
+    assert secret_store.load(path) is None
+
+
+def test_secret_store_macos_without_keychain_falls_back_to_the_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(secret_store, "_keyring", lambda: _FakeKeychain(fail=True))
+    path = tmp_path / "s.bin"
+    secret_store.save(path, "my-agent/1.0")
+    assert not path.read_bytes().startswith(b"KEYCHAIN1:")
+    assert secret_store.load(path) == "my-agent/1.0"
+
+
+def test_secret_store_keychain_marker_elsewhere_reads_as_missing(tmp_path, monkeypatch):
+    monkeypatch.setattr(secret_store, "_keyring", lambda: None)  # e.g. the data folder copied to Windows
+    path = tmp_path / "s.bin"
+    path.write_bytes(b"KEYCHAIN1:")
+    assert secret_store.load(path) is None

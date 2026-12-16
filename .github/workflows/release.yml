@@ -1,13 +1,18 @@
-# Builds the Windows app and publishes it as a GitHub Release.
+# Builds the Windows and macOS apps and publishes them as one GitHub Release.
 #
 #   Release:  git tag v1.0.0 && git push origin v1.0.0
-#             -> tests, build, self-test, then a Release "v1.0.0" with
-#                Upkeep-Setup-1.0.0.exe (installer) and
-#                Upkeep-1.0.0-portable.exe (no install) attached
-#   Try out:  Actions tab -> "Build Windows app" -> Run workflow
-#             -> the same build, downloadable as an artifact (no Release)
+#             -> tests, build, self-test on both systems, then a Release
+#                "v1.0.0" with attached:
+#                  Upkeep-Setup-1.0.0.exe          Windows installer
+#                  Upkeep-1.0.0-portable.exe       Windows, no install
+#                  Upkeep-1.0.0-macOS.dmg          macOS (Apple Silicon)
+#   Try out:  Actions tab -> "Build app" -> Run workflow
+#             -> the same builds, downloadable as artifacts (no Release)
+#
+# Both builds run the same `python build.py`; only the packaging differs
+# (see build.py and Upkeep.spec).
 
-name: Build Windows app
+name: Build app
 
 on:
   push:
@@ -18,7 +23,7 @@ permissions:
   contents: write  # to create the Release
 
 jobs:
-  build:
+  windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -27,7 +32,7 @@ jobs:
         with:
           python-version: "3.13"
           cache: pip
-          cache-dependency-path: requirements-dev.txt
+          cache-dependency-path: requirements*.txt
 
       - name: Install requirements
         run: |
@@ -36,10 +41,8 @@ jobs:
           choco install innosetup -y --no-progress
 
       - name: Work out the version
-        shell: pwsh
-        run: |
-          $version = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}".TrimStart("v") } else { "dev-$("${{ github.sha }}".Substring(0, 7))" }
-          "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append
+        shell: bash
+        run: echo "VERSION=$(if [ '${{ github.ref_type }}' = tag ]; then echo '${{ github.ref_name }}' | sed 's/^v//'; else echo dev-${GITHUB_SHA::7}; fi)" >> "$GITHUB_ENV"
 
       - name: Test and build (python build.py)
         run: python build.py --version ${{ env.VERSION }}
@@ -57,16 +60,60 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Upkeep-${{ env.VERSION }}
+          name: Upkeep-${{ env.VERSION }}-Windows
           path: |
             dist/Upkeep-Setup-${{ env.VERSION }}.exe
             dist/Upkeep-${{ env.VERSION }}-portable.exe
 
+  macos:
+    runs-on: macos-latest  # Apple Silicon
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+
+      - name: Install requirements
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: Work out the version
+        run: echo "VERSION=$(if [ '${{ github.ref_type }}' = tag ]; then echo '${{ github.ref_name }}' | sed 's/^v//'; else echo dev-${GITHUB_SHA::7}; fi)" >> "$GITHUB_ENV"
+
+      - name: Test and build (python build.py)
+        run: python build.py --version ${{ env.VERSION }}
+
+      - name: Self-test the app
+        run: |
+          status=0
+          dist/Upkeep.app/Contents/MacOS/Upkeep --self-test || status=$?
+          cat "$HOME/Library/Application Support/Upkeep/self_test.txt"
+          exit $status
+
+      - name: Name the .dmg for macOS
+        run: mv "dist/Upkeep-${{ env.VERSION }}.dmg" "dist/Upkeep-${{ env.VERSION }}-macOS.dmg"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Upkeep-${{ env.VERSION }}-macOS
+          path: dist/Upkeep-${{ env.VERSION }}-macOS.dmg
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: [windows, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
       - name: Publish the Release
-        if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v2
         with:
-          files: |
-            dist/Upkeep-Setup-${{ env.VERSION }}.exe
-            dist/Upkeep-${{ env.VERSION }}-portable.exe
+          files: dist/*
           generate_release_notes: true

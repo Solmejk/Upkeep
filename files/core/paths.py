@@ -9,9 +9,10 @@ Two kinds of files:
         source that's files/; in the packaged .exe (PyInstaller) it's the
         folder the .exe unpacks itself into (sys._MEIPASS).
     Yours, writable (USER_ROOT): the cache, your data and the session logs.
-        From source that's files/ as before; in the packaged .exe it's
-        %APPDATA%/Upkeep — the .exe's own folder is
-        temporary, so nothing there would survive a restart.
+        From source that's files/ as before; in the packaged app it's
+        %APPDATA%/Upkeep on Windows, ~/Library/Application Support/Upkeep
+        on macOS — the program's own folder is temporary (Windows) or
+        replaced by an update, so nothing there would survive.
 """
 
 import os
@@ -25,8 +26,18 @@ FROZEN = getattr(sys, "frozen", False)  # running as the packaged .exe
 # from source: files/ (this file is files/core/paths.py)
 _SOURCE_ROOT = Path(__file__).resolve().parent.parent
 RESOURCE_ROOT = Path(getattr(sys, "_MEIPASS", _SOURCE_ROOT))
+def _app_data_root() -> Path:
+    """Where each system keeps programs' own data: %APPDATA% on Windows,
+    ~/Library/Application Support on macOS, ~/.local/share elsewhere."""
+    if sys.platform == "win32":
+        return Path(os.environ.get("APPDATA") or Path.home())
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support"
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
+
+
 if FROZEN:
-    _appdata = Path(os.environ.get("APPDATA") or Path.home())
+    _appdata = _app_data_root()
     USER_ROOT = _appdata / APP_NAME
     if not USER_ROOT.exists() and (_appdata / OLD_APP_NAME).is_dir():
         try:  # one-time move of the data kept under the old name

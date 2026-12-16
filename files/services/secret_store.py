@@ -1,11 +1,15 @@
-"""Small secrets kept on disk, encrypted for the current Windows user.
+"""Small secrets, kept safe for the current user.
 
-On Windows the bytes go through DPAPI (CryptProtectData): only the same
-Windows account on the same PC can read them back, so a copied data
-folder, a backup or a shared screenshot of the file reveals nothing. A
-file that can't be decrypted (another PC / account) reads as missing.
-Elsewhere (macOS / Linux, untested) the text is stored as is, readable
-only by the current user's file permissions.
+Windows: the bytes go through DPAPI (CryptProtectData) into the file:
+only the same Windows account on the same PC can read them back, so a
+copied data folder, a backup or a shared screenshot of the file reveals
+nothing. A file that can't be decrypted (another PC / account) reads as
+missing.
+macOS: the secret goes into your login Keychain (via the keyring
+package); the file only says it's there ("KEYCHAIN1:"), so the data
+folder holds no secret at all.
+Elsewhere (Linux), or if the Keychain can't be used: the text is stored
+as is, readable only by the current user's file permissions.
 """
 
 import ctypes
@@ -15,6 +19,8 @@ from pathlib import Path
 
 _PREFIX_DPAPI = b"DPAPI1:"
 _PREFIX_PLAIN = b"PLAIN1:"
+_PREFIX_KEYCHAIN = b"KEYCHAIN1:"
+_KEYCHAIN_SERVICE = "Upkeep"
 _ENTROPY = b"Upkeep secret store"  # ties the data to this app, on top of the user
 
 
@@ -56,11 +62,37 @@ else:
         raise OSError("DPAPI data can't be read on this system")
 
 
+def _keyring():
+    """The keyring package on macOS (the Keychain), else None."""
+    if sys.platform != "darwin":
+        return None
+    try:
+        import keyring
+        return keyring
+    except ImportError:
+        return None
+
+
+def _account(path: Path) -> str:
+    """The Keychain entry's name: the file's full path, so the installed
+    app and a copy run from source each keep their own."""
+    return str(path.resolve())
+
+
 def save(path: Path, text: str):
-    """Writes `text` to `path`, encrypted for the current user."""
+    """Saves `text` for `path`: encrypted into the file (Windows), into the
+    Keychain with the file as a marker (macOS)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_bytes(_protect(text.encode("utf-8")))
+    content = None
+    keyring = _keyring()
+    if keyring is not None:
+        try:
+            keyring.set_password(_KEYCHAIN_SERVICE, _account(path), text)
+            content = _PREFIX_KEYCHAIN
+        except Exception:
+            content = None  # no usable Keychain: fall back to the file
+    tmp.write_bytes(content or _protect(text.encode("utf-8")))
     if sys.platform != "win32":
         os.chmod(tmp, 0o600)
     os.replace(tmp, path)
@@ -74,14 +106,23 @@ def load(path: Path) -> str | None:
     except OSError:
         return None
     try:
+        if raw.startswith(_PREFIX_KEYCHAIN):
+            keyring = _keyring()
+            return keyring.get_password(_KEYCHAIN_SERVICE, _account(path)) if keyring else None
         if raw.startswith(_PREFIX_DPAPI):
             return _unprotect(raw[len(_PREFIX_DPAPI):]).decode("utf-8")
         if raw.startswith(_PREFIX_PLAIN):
             return raw[len(_PREFIX_PLAIN):].decode("utf-8")
-    except (OSError, UnicodeDecodeError):
+    except Exception:  # can't be read here: damaged, another PC / account, Keychain locked
         return None
     return None
 
 
 def delete(path: Path):
+    keyring = _keyring()
+    if keyring is not None:
+        try:
+            keyring.delete_password(_KEYCHAIN_SERVICE, _account(path))
+        except Exception:
+            pass  # wasn't in the Keychain
     path.unlink(missing_ok=True)

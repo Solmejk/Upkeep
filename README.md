@@ -4,13 +4,17 @@ A desktop companion app for Magic: The Gathering, focused on **paper** collectio
 
 Deck building and editing live in a separate app, Upkeep Builder (its own repo), so that Upkeep itself only reads your Moxfield data.
 
-Built with Python and Qt (PySide6). Runs on Windows. It should also run on macOS and Linux, but it has only been tested on Windows.
+Built with Python and Qt (PySide6). Runs on Windows and macOS (Apple Silicon), from the same code and build recipe. It should also run from source on Linux, but that's untested.
 
 ---
 
 ## Download
 
-From the [Releases page](https://github.com/Solmejk/Upkeep/releases) (Windows 10/11, no Python needed), get either:
+From the [Releases page](https://github.com/Solmejk/Upkeep/releases), no Python needed.
+
+### Windows (10/11)
+
+Get either:
 
 - **`Upkeep-Setup-<version>.exe`** (recommended): installs Upkeep to `%LOCALAPPDATA%\Programs\Upkeep` with a Start Menu entry, an optional desktop shortcut and an uninstaller under Windows Settings → Apps. No admin rights needed. **Updates itself:** when a new release is out, an **Update to vX** button appears in the sidebar (also under Settings → Updates); one click downloads it, and Upkeep closes, updates and reopens.
 - **`Upkeep-<version>-portable.exe`**: no installation; put it anywhere and run it. It tells you about new versions too, but you download them yourself.
@@ -21,9 +25,17 @@ Either way:
 - The first start takes a few seconds (the single .exe unpacks itself).
 - Your data is kept in `%APPDATA%\Upkeep`, separate from the program, so updating or uninstalling never touches it. (Data from before the rename, in `%APPDATA%\MTG Collection Manager`, is moved there automatically on the first start.)
 
+### macOS (12 or newer, Apple Silicon: M1 and later)
+
+1. Get **`Upkeep-<version>-macOS.dmg`**, open it and drag **Upkeep** onto **Applications**.
+2. The first time, macOS says it can't check the app for malware, since it isn't signed with an Apple developer account. Click **Done**, then open **System Settings → Privacy & Security**, scroll down to "Upkeep was blocked" and click **Open Anyway**. After that it opens normally.
+3. Updates: when a new release is out, Upkeep tells you (sidebar button, also under Settings → Updates) and opens the download page. Download the new .dmg and drag it over the old app.
+
+Your data is kept in `~/Library/Application Support/Upkeep`, so replacing the app never touches it. The Moxfield access key goes into your login **Keychain**.
+
 ## Running from source
 
-**Requirements:** Python 3.10 or newer (developed on 3.13).
+**Requirements:** Python 3.10 or newer (developed on 3.13). The same steps on Windows and macOS (on macOS, use `python3` if `python` isn't found):
 
 ```bash
 pip install -r requirements.txt
@@ -36,6 +48,7 @@ python files/main.py
 | `requests` | Moxfield and Scryfall requests |
 | `python-docx`, `pillow` | Token Printer (Word documents, image rotation) |
 | `pdfplumber` | Reading Cardmarket purchase PDFs. Not needed if Poppler's `pdftotext` is installed. |
+| `keyring` | macOS only (only installed there): keeps the Moxfield access key in the Keychain |
 
 On first launch, add Moxfield's user-agent under **Settings → Moxfield access** (see below), then click the avatar in the sidebar and enter your **Moxfield username**. Your profile, collection and decks are fetched once and then cached. Your Moxfield collection and decks must be public.
 
@@ -113,7 +126,7 @@ Track game results for your playgroup.
   - **Refresh prices** only asks Scryfall: your cards stay as last synced or imported. Prices also update on their own as soon as Scryfall publishes new ones (Upkeep checks at startup and every half hour), so you rarely need it. If Scryfall hasn't published new prices, it says when it last did.
   - **View log** shows when each was last synced.
   - While a sync runs, from any screen, the bottom of the sidebar shows what it's fetching (profile, deck list, collection pages, decks, prices), how far it has got and about how long is left.
-- **Moxfield access:** paste the private user-agent Moxfield issued for Upkeep. It's stored encrypted for your Windows account (it can't be read on another PC or account), never shown again, logged or uploaded, and can be replaced or removed. Without it Upkeep doesn't contact Moxfield at all.
+- **Moxfield access:** paste the private user-agent Moxfield issued for Upkeep. It's stored encrypted for your Windows account (it can't be read on another PC or account) or, on macOS, in your Keychain. It's never shown again, logged or uploaded, and can be replaced or removed. Without it Upkeep doesn't contact Moxfield at all.
 - **Import from Moxfield export:** the backup for when Moxfield's API can't be reached. Export your collection on moxfield.com (Collection → Export → CSV) and import the file; quantities, foil, language and condition come from the file, card data and prices from Scryfall.
 - **Cache:** clear the collection, decks, profile or images.
 - **Search syntax:** the full guide to the search filters.
@@ -124,7 +137,7 @@ Track game results for your playgroup.
 ## Data and online services
 
 ### What's stored where
-The **downloaded app** keeps everything in `%APPDATA%\Upkeep`; **running from source** keeps it next to the code, in `files/`. Either way:
+The **downloaded app** keeps everything in `%APPDATA%\Upkeep` (Windows) or `~/Library/Application Support/Upkeep` (macOS); **running from source** keeps it next to the code, in `files/`. Either way:
 
 | Folder | Contents | Cleared by "Clear cache"? |
 |---|---|---|
@@ -187,8 +200,8 @@ files/
                            charts, dialogs, ...
 tests/                     automated tests (pure logic — no network, no UI)
 tools/make_icon.py         draws the app icon (files/assets/app_icon.*)
-build.py                   builds the .exe and the installer (tests first)
-Upkeep.spec                what goes into the .exe (PyInstaller)
+build.py                   builds the app and its installer / .dmg (tests first)
+Upkeep.spec                what goes into the app, Windows and macOS (PyInstaller)
 installer/upkeep.iss       the Setup.exe recipe (Inno Setup)
 .github/workflows/         GitHub Actions: build + publish a Release
 ```
@@ -211,12 +224,18 @@ pip install -r requirements-dev.txt
 python build.py
 ```
 
-This runs the tests, builds **`dist/Upkeep.exe`** with PyInstaller (`Upkeep.spec`), then wraps it in the installer **`dist/Upkeep-Setup-<version>.exe`** with [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`installer/upkeep.iss`; install it with `winget install JRSoftware.InnoSetup`). The version is the latest git tag, or `dev`. Options: `--skip-tests`, `--no-installer`, `--version 1.2.0`.
+This builds for the system you run it on: a Windows build is made on Windows, a Mac build on a Mac (or GitHub makes both, see below). It runs the tests, then PyInstaller with `Upkeep.spec` (one recipe for both), then:
+
+- **Windows:** **`dist/Upkeep.exe`**, wrapped in the installer **`dist/Upkeep-Setup-<version>.exe`** with [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`installer/upkeep.iss`; install it with `winget install JRSoftware.InnoSetup`).
+- **macOS:** **`dist/Upkeep.app`**, packed into **`dist/Upkeep-<version>.dmg`** with macOS's own `hdiutil` (nothing to install).
+
+The version is the latest git tag, or `dev`. Options: `--skip-tests`, `--no-installer` (just the app), `--version 1.2.0`.
 
 Check a build without opening a window:
 
 ```bash
-dist/Upkeep.exe --self-test
+dist/Upkeep.exe --self-test                      # Windows
+dist/Upkeep.app/Contents/MacOS/Upkeep --self-test  # macOS
 ```
 
 It confirms the bundled icons and stylesheet, the libraries features load only when used (pdfplumber, python-docx, Pillow) and a writable data folder, and writes the report to `self_test.txt` in the data folder (exit code 0 = all passed).
@@ -230,7 +249,7 @@ git tag v1.0.0
 git push origin v1.0.0
 ```
 
-GitHub Actions (`.github/workflows/release.yml`) then runs the tests, builds the .exe on Windows, runs its self-test, and publishes a Release with `Upkeep-Setup-1.0.0.exe` and `Upkeep-1.0.0-portable.exe` attached. To try the build without releasing, run the **Build Windows app** workflow from the Actions tab — both files are then downloadable from that run.
+GitHub Actions (`.github/workflows/release.yml`) then runs the tests and `python build.py` on a Windows and a Mac machine, self-tests both builds, and publishes one Release with `Upkeep-Setup-1.0.0.exe`, `Upkeep-1.0.0-portable.exe` and `Upkeep-1.0.0-macOS.dmg` attached. If either build fails, nothing is published. To try the builds without releasing, run the **Build app** workflow from the Actions tab; the files can then be downloaded from that run. You don't need a Mac to make the Mac version.
 
-Installed copies of Upkeep check the latest Release on every start (`files/updater.py`), so publishing a release is all it takes to update everyone. Use a higher version number each time; the tag is also the version the app reports.
+Every copy of Upkeep checks the latest Release on every start (`files/updater.py`), so publishing a release is all it takes to update everyone. Use a higher version number each time; the tag is also the version the app reports.
 
