@@ -33,7 +33,7 @@ PIE_SIZE = 160
 LEGEND_WIDTH = 120
 MOVERS_SIDE_BY_SIDE_FROM = 1500  # screen width (px) from which the movers' two groups sit side by side
                                  # (below it they stack, so the value chart keeps ~430 px)
-SEARCH_IN_CHARTS_FROM = 1950  # screen width (px) from which the search sits top right of the charts row
+SEARCH_IN_CHARTS_FROM = 2160  # screen width (px) from which the search, with a message at its widest, fits top right of the charts row
                               # (below it, in a row of its own under the charts, so they keep their room)
 
 class CollectionScreen(QWidget):

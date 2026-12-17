@@ -443,12 +443,6 @@ QPushButton#removeButton:hover {
     border: 1px solid @ERROR;
 }
 
-QLabel#resultCountAbove {
-    color: @MUTED;
-    font-size: 12px;
-    background-color: transparent;
-}
-
 QLabel#chartTitle {
     color: @TEXT;
     font-size: 11pt;

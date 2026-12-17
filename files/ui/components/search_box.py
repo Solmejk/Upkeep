@@ -9,7 +9,7 @@ resulting predicate; the screen decides what to filter with it.
 from PySide6.QtCore import Qt, QSize, QTimer, Signal
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
-    QWidget, QHBoxLayout, QVBoxLayout, QLabel, QLineEdit, QSizePolicy, QToolButton,
+    QWidget, QHBoxLayout, QLabel, QLineEdit, QSizePolicy, QToolButton,
 )
 
 from logic import card_search
@@ -19,6 +19,50 @@ from ui.icon_utils import cross_icon
 ERROR_COLOR = theme.ERROR
 CLEAR_ICON_SIZE = 14  # the × (as the sort / filter buttons' icons)
 FIELD_SPACING = 8  # between the field, the clear button and add_before_field widgets
+STATUS_MAX_W = 300  # the status text's widest; longer ones take a second line, then "…"
+STATUS_GAP = 12  # between it and the field (QLabel#resultCount's padding-right)
+
+
+class _StatusLabel(QLabel):
+    """The text next to the field: on one line up to STATUS_MAX_W, else on
+    two, cut off with "…" (the whole text is then its tooltip). It shrinks
+    when there's no room, so a message never makes the screen — and with it
+    the window — wider: one error lists every is: filter there is."""
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("resultCount")
+        self.setTextFormat(Qt.PlainText)
+        self.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred)
+        self._full = ""
+
+    def set_message(self, text: str):
+        self._full = text
+        self._fit()
+        self.updateGeometry()
+
+    def sizeHint(self) -> QSize:
+        self.ensurePolished()  # (the font size comes from style.qss)
+        text_w = self.fontMetrics().horizontalAdvance(self._full) + 1
+        return QSize(min(text_w, STATUS_MAX_W) + STATUS_GAP, super().sizeHint().height())
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(0, super().minimumSizeHint().height())
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit()
+
+    def _fit(self):
+        """Shows what fits the label's width of the text."""
+        metrics, width = self.fontMetrics(), max(0, self.width() - STATUS_GAP)
+        first, rest = self._full, ""
+        while " " in first and metrics.horizontalAdvance(first) > width:
+            first, _, word = first.rpartition(" ")
+            rest = f"{word} {rest}".rstrip()
+        lines = [metrics.elidedText(line, Qt.ElideRight, width) for line in (first, rest) if line]
+        self.setText("\n".join(lines))
+        self.setToolTip(self._full if lines != [line for line in (first, rest) if line] else "")
 
 
 class SearchBox(QWidget):
@@ -28,12 +72,10 @@ class SearchBox(QWidget):
     search_changed = Signal(object)
 
     def __init__(self, placeholder: str, width: int = 340, delay_ms: int = 250,
-                 status_above: bool = False, context_fn=None):
+                 context_fn=None):
         """placeholder: hint text in the empty box. width: the line
         edit's fixed width. delay_ms: pause after the last keystroke
-        before the query is compiled and applied. status_above: put the
-        status label (result count / error) above the field, right-
-        aligned, instead of to its left. context_fn: optional callable
+        before the query is compiled and applied. context_fn: optional callable
         returning the card_search context (e.g. {"is_used": ...}), called
         on every search so it reflects the current decks."""
         super().__init__()
@@ -41,19 +83,11 @@ class SearchBox(QWidget):
         # never wider than its contents — a parent layout handing it spare
         # room would push the status text away from the field
         self.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred)
-        layout = QVBoxLayout(self) if status_above else QHBoxLayout(self)
+        layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(4 if status_above else 0)
+        layout.setSpacing(0)
 
-        self._status = QLabel()
-        self._status.setObjectName("resultCount")
-        if status_above:
-            # same width as the field, so the right-aligned text ends where
-            # the field does; long error messages wrap instead of widening it
-            self._status.setObjectName("resultCountAbove")  # no right padding
-            self._status.setAlignment(Qt.AlignRight)
-            self._status.setFixedWidth(width)
-            self._status.setWordWrap(True)
+        self._status = _StatusLabel()  # the result count / error
         layout.addWidget(self._status)
 
         # [add_before_field widgets] field [×]
@@ -113,7 +147,7 @@ class SearchBox(QWidget):
     def set_result_text(self, text: str):
         """Shows `text` (e.g. "12 results") in the status label."""
         self._status.setStyleSheet("")
-        self._status.setText(text)
+        self._status.set_message(text)
 
     def clear(self):
         """Empties the box without emitting search_changed (for screens
@@ -138,6 +172,6 @@ class SearchBox(QWidget):
             predicate = card_search.compile_query(query, context)
         except card_search.SearchError as e:
             self._status.setStyleSheet(f"color: {ERROR_COLOR};")
-            self._status.setText(str(e))
+            self._status.set_message(str(e))
             return
         self.search_changed.emit(predicate)
