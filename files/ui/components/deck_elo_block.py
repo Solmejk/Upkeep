@@ -12,6 +12,7 @@ from core.text_format import plural
 from models import game_tracker as gt
 from ui.theme import elo_color
 from ui.components.line_chart import LineChart
+from ui.components.titled import titled
 
 WIDTH, CHART_HEIGHT = 300, 130
 
@@ -41,13 +42,13 @@ class DeckEloBlock(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(4)
-        self._chart = LineChart(title="Elo", money=False, by_index=True, empty_text="")
+        self._chart = LineChart(money=False, by_index=True, empty_text="")
         self._chart.setFixedHeight(CHART_HEIGHT)
-        layout.addWidget(self._chart)
+        block, _ = titled("Elo", self._chart)
+        layout.addWidget(block)
         self._caption = QLabel()
         self._caption.setObjectName("settingsDescription")
         self._caption.setTextFormat(Qt.RichText)
-        self._caption.setAlignment(Qt.AlignCenter)
         self._caption.setWordWrap(True)
         self._caption.setCursor(Qt.PointingHandCursor)
         self._caption.setToolTip("Click for the deck's Game Tracker stats (nemesis, prey, pilots)")

@@ -28,6 +28,16 @@ def main():
     mtg_app = MTGApp(session.get_saved_username())
     # No eager deck.load() — each deck loads on demand when its detail screen opens
 
+    if sys.platform == "win32" and not getattr(sys, "frozen", False):
+        # From source the process is python.exe: without an app id of its
+        # own, the taskbar files the window under Python and shows Python's
+        # (or a stale cached) icon instead of Upkeep's. The built Upkeep.exe
+        # doesn't need one — the taskbar uses the exe's icon — and mustn't
+        # get one: its Start Menu shortcut has none, so a pinned Upkeep
+        # wouldn't group with its running window.
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Upkeep.Source")
+
     qt_app = QApplication(sys.argv)
     qt_app.setApplicationName(paths.APP_NAME)
     qt_app.setWindowIcon(QIcon(str(paths.APP_ICON_PATH)))

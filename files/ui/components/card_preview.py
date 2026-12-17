@@ -7,11 +7,14 @@ in style.qss.
     preview.show_card(deck.commanders[0])          # what it starts on
     rebuild_card_sections(..., on_hover=preview.show_card)
     preview.add_below(stats)                       # e.g. the deck's charts, under the card
+
+The card stays put; what's under it scrolls when the window is too short
+to show it all (instead of forcing the window taller).
 """
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QImage, QPixmap
-from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QLabel, QScrollArea, QVBoxLayout, QWidget
 
 from models.card import as_copies
 from ui.components.image_tile import make_placeholder
@@ -32,19 +35,32 @@ class CardPreview(QWidget):
         self._shown = None  # (image url, cache name) on screen / loading
         self._request = 0  # the latest load's number — older results are dropped
 
-        self._layout = QVBoxLayout(self)
-        self._layout.setContentsMargins(PADDING, PADDING, PADDING, PADDING)
-        self._layout.setSpacing(BELOW_SPACING)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(PADDING, PADDING, 0, 0)  # (the scrolling part's bar uses the right padding)
+        layout.setSpacing(0)
         self._image = QLabel()
         self._image.setFixedSize(IMAGE_W, IMAGE_H)
         self._image.setAlignment(Qt.AlignCenter)
         self._image.setPixmap(make_placeholder(IMAGE_W, IMAGE_H, RADIUS))
-        self._layout.addWidget(self._image)
-        self._layout.addStretch()
+        layout.addWidget(self._image)
+
+        below = QWidget()
+        below.setObjectName("popoutBlock")  # transparent
+        self._below = QVBoxLayout(below)
+        self._below.setContentsMargins(0, BELOW_SPACING, 0, PADDING)
+        self._below.setSpacing(BELOW_SPACING)
+        self._below.addStretch()
+        scroll = QScrollArea()
+        scroll.setObjectName("decksScroll")  # transparent
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setWidget(below)
+        layout.addWidget(scroll, 1)
 
     def add_below(self, widget: QWidget) -> QWidget:
         """Adds `widget` under the card (after those added before). Returns it."""
-        self._layout.insertWidget(self._layout.count() - 1, widget)  # before the stretch
+        self._below.insertWidget(self._below.count() - 1, widget)  # before the stretch
         return widget
 
     def show_card(self, card):

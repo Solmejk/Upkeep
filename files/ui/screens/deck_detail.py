@@ -6,9 +6,9 @@ DecksScreen.
                 type / mana value / color / tag / mana sources), search.
     Left panel  the hovered card, large (CardPreview), with the deck's
                 charts under it — clicking a mana curve bar jumps to those
-                cards, clicking mana production puts the mana sources on top.
-    Middle      the Game Tracker Elo graph (with games), then the cards in
-                sections (ui.components.card_section).
+                cards, clicking mana production puts the mana sources on top —
+                and its Game Tracker Elo graph (with games) at the bottom.
+    Middle      the cards in sections (ui.components.card_section).
     Bottom bar  the deck's value | how many cards of each type.
 """
 
@@ -35,7 +35,6 @@ from ui.theme import elo_color
 from ui.components.language_check_dialog import LanguageCheckDialog
 from ui.components.search_box import SearchBox
 from ui.components.toggle_switch import ToggleSwitch
-from ui.components.sticky_page import StickyHeaderPage
 from models.card import as_copies
 
 FOLLOW_MS = 1500  # how long a chart click's section is kept on top while the page settles
@@ -85,24 +84,6 @@ class DeckDetailScreen(QWidget):
         self._language_btn.clicked.connect(self._open_language_check)
         outer.addWidget(self._top_bar)
 
-        # everything between the bar and the card sections: stays put in a
-        # big window, scrolls away otherwise (StickyHeaderPage, at the end)
-        top = QWidget()
-        top_part = QVBoxLayout(top)
-        top_part.setContentsMargins(0, 0, 0, 0)
-        top_part.setSpacing(0)
-
-        # Game Tracker Elo — in a box hidden with it (no games), so its
-        # margins don't leave a gap
-        self._elo_block = DeckEloBlock()
-        self._elo_block.clicked.connect(self.tracker_deck_clicked.emit)
-        self._elo_box = QWidget()
-        elo_row = QHBoxLayout(self._elo_box)
-        elo_row.setContentsMargins(40, 16, 40, 0)
-        elo_row.addWidget(self._elo_block)
-        elo_row.addStretch()
-        top_part.addWidget(self._elo_box)
-
         # Scrollable card sections
         scroll = self._scroll = QScrollArea()
         scroll.setObjectName("decksScroll")
@@ -119,9 +100,8 @@ class DeckDetailScreen(QWidget):
         bar = scroll.verticalScrollBar()
         bar.rangeChanged.connect(self._follow)  # the sections grew: keep _scroll_to's section on top
         bar.actionTriggered.connect(self._stop_following)  # you scrolled (wheel, drag, keys)
-        self._page = StickyHeaderPage(top, scroll)
 
-        # Middle: the hovered card, large, on the left | the page
+        # Middle: the hovered card, large, on the left | the cards
         middle = QHBoxLayout()
         middle.setContentsMargins(0, 0, 0, 0)
         middle.setSpacing(0)
@@ -131,8 +111,11 @@ class DeckDetailScreen(QWidget):
         # a curve bar: its cards; mana production: the deck's mana sources, on top
         self._stats_row.mana_value_clicked.connect(self._show_mana_value)
         self._stats_row.mana_production_clicked.connect(self._show_mana_sources)
+        # at the bottom: the Game Tracker Elo graph (hidden without games)
+        self._elo_block = self._preview.add_below(DeckEloBlock())
+        self._elo_block.clicked.connect(self.tracker_deck_clicked.emit)
         middle.addWidget(self._preview)
-        middle.addWidget(self._page, 1)
+        middle.addWidget(scroll, 1)
         outer.addLayout(middle, 1)
 
         # Bottom bar: the deck's value | its card types. Always on screen,
@@ -151,12 +134,11 @@ class DeckDetailScreen(QWidget):
         self.deck = deck
         self._search.clear()
         self._search_predicate = None
-        self._page.verticalScrollBar().setValue(0)  # a new deck starts at the top (header showing)
+        self._scroll.verticalScrollBar().setValue(0)  # a new deck starts at the top
         self.value_label.setText(euro(deck.value))
         commander_names = {c.name for c in deck.commanders}
         self._stats_row.set_cards(deck.cards, deck_stats.commander_identity(deck.cards, commander_names))
         tracker_stats = self._elo_block.show_deck(self.app, deck)
-        self._elo_box.setVisible(tracker_stats is not None)
         # the title: "Deck name  1522 Elo" (just the name without recorded games)
         if tracker_stats is None:
             self._top_bar.set_title(html.escape(deck.name))
@@ -283,7 +265,6 @@ class DeckDetailScreen(QWidget):
         until you scroll yourself, or after FOLLOW_MS."""
         self._scroll_target = self._sections.get(name)
         if self._scroll_target is not None:
-            self._page.verticalScrollBar().setValue(self._page.verticalScrollBar().maximum())  # top part out of the way
             self._follow()
             QTimer.singleShot(FOLLOW_MS, self._stop_following)
 

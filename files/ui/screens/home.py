@@ -19,6 +19,7 @@ from models import card_tags, tag_synergy, value_history
 from ui.components.clickable_label import ClickableLabel
 from ui.components.image_tile import picture_tile
 from ui.components.line_chart import LineChart
+from ui.components.rules_text import RulesText
 from ui.components.section_card import SectionCard
 from ui.layout_utils import clear_layout
 
@@ -87,14 +88,14 @@ class _CommanderOfTheDay(SectionCard):
 
         card = entry.printing
         copies = daily_commander.copies_owned(entries, entry.name)
+        rules = card.face_field("oracle_text")  # the front face's
         rows = (
-            (card.front_type.strip(), "settingsDescription"),
-            (card.face_field("oracle_text") or "", "bodyText"),  # the front face's rules text
-            (f"{plural(copies, 'copy', 'copies')} owned", "settingsDescription"),
+            (QLabel(card.front_type.strip()), "settingsDescription"),
+            (RulesText(rules) if rules else None, "bodyText"),
+            (QLabel(f"{plural(copies, 'copy', 'copies')} owned"), "settingsDescription"),
         )
-        for line, style in rows:
-            if line:
-                label = QLabel(line)
+        for label, style in rows:
+            if label is not None:
                 label.setObjectName(style)
                 label.setWordWrap(True)
                 text.addWidget(label)

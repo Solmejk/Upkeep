@@ -47,6 +47,17 @@ def card_image_cache_name(card: dict) -> str:
     return f"card_{card_key(card)}"
 
 
+SYMBOL_URL = "https://svgs.scryfall.io/card-symbols/{}.svg"
+_SYMBOL_FILES = {"½": "HALF", "∞": "INFINITY"}  # the symbols whose file isn't just their letters
+
+
+def symbol_image(code: str) -> tuple[str, str]:
+    """(url, cache name) of a rules text symbol's icon — `code` is what's in
+    the braces: "T", "W", "2/U" — for image_cache / ImageLoader."""
+    file = _SYMBOL_FILES.get(code, code.upper().replace("/", ""))
+    return SYMBOL_URL.format(file), f"symbol_{file}"
+
+
 # The standard Magic card back (Scryfall's default card_back_id)
 MAGIC_BACK_URL = "https://backs.scryfall.io/normal/0/a/0aeebaf5-8c7d-4636-9e82-8c27447861f7.jpg"
 MAGIC_BACK_CACHE_NAME = "magic_card_back"
