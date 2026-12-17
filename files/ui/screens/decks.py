@@ -1,11 +1,12 @@
-"""DecksScreen: a wrapping grid of deck tiles (commander art + name),
-with active/archived and commander-format toggles, and a search by deck
-name. Clicking a tile opens DeckDetailScreen (wired up in MainWindow).
+"""DecksScreen: a wrapping grid of deck tiles (commander art + name)
+under a top bar (TopBar): the title, a search by deck name, the Filter
+menu (active only / commander only) and Refresh decks. Clicking a tile
+opens DeckDetailScreen (wired up in MainWindow).
 """
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QScrollArea, QPushButton, QLineEdit,
+    QWidget, QVBoxLayout, QLabel, QScrollArea, QPushButton, QLineEdit,
 )
 
 from app import MTGApp
@@ -15,18 +16,19 @@ from ui.components.image_tile import ImageTile
 from logic.card_sort import name_key
 from models.deck import SOURCE_MOXFIELD
 from core.text_format import plural
-from ui.components.toggle_switch import ToggleSwitch
-from ui.components.sticky_page import StickyHeaderPage
-
+from ui.components.dropdown_button import build_filter_button
+from ui.components.page_bar import TopBar
+from ui import theme
 
 # Caption badge per deck source: (letter, color) shown before the deck
 # name. A new import site gets its own entry here.
 SOURCE_BADGES = {
-    SOURCE_MOXFIELD: ("M", "#9b59b6"),  # purple, like the foil tint's
+    SOURCE_MOXFIELD: ("M", theme.MOXFIELD_BADGE),  # purple, like the foil tint
 }
 
 TILE_WIDTH = 220
 TILE_HEIGHT = 310
+SEARCH_WIDTH = 280
 
 
 class DecksScreen(QWidget):
@@ -47,65 +49,25 @@ class DecksScreen(QWidget):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
-        # everything above the decks: stays put in a big window, scrolls
-        # away otherwise (StickyHeaderPage, added at the end)
-        top = QWidget()
-        top_part = QVBoxLayout(top)
-        top_part.setContentsMargins(0, 0, 0, 0)
-        top_part.setSpacing(0)
 
-        # Top bar: title + filter toggles
-        top_bar = QWidget()
-        top_layout = QHBoxLayout(top_bar)
-        top_layout.setContentsMargins(40, 30, 40, 20)
-        top_layout.setSpacing(20)
-
-        header = QLabel("Decks")
-        header.setObjectName("screenTitle")
-        top_layout.addWidget(header)
-        top_layout.addStretch()
-
-        # Filter: Active only
-        active_label = QLabel("Active only")
-        active_label.setObjectName("filterLabel")
-        top_layout.addWidget(active_label)
-
-        self._active_toggle = ToggleSwitch(checked=True)
-        self._active_toggle.toggled.connect(self._on_active_toggled)
-        top_layout.addWidget(self._active_toggle)
-
-        # Filter: Commander only
-        commander_label = QLabel("Commander only")
-        commander_label.setObjectName("filterLabel")
-        top_layout.addWidget(commander_label)
-
-        self._commander_toggle = ToggleSwitch(checked=True)
-        self._commander_toggle.toggled.connect(self._on_commander_toggled)
-        top_layout.addWidget(self._commander_toggle)
-
-        self._refresh_btn = QPushButton("Refresh decks")
-        self._refresh_btn.setEnabled(app.is_logged_in)
-        self._refresh_btn.clicked.connect(self.refresh_requested.emit)
-        top_layout.addWidget(self._refresh_btn)
-
-        top_part.addWidget(top_bar)
-
-        # Search by deck name (plain text — not the card search syntax)
-        search_row = QWidget()
-        search_layout = QHBoxLayout(search_row)
-        search_layout.setContentsMargins(40, 0, 40, 16)
-        search_layout.setSpacing(0)
-        search_layout.addStretch()
-        self._result_count = QLabel()
+        # Top bar: title | deck count, search, Filter, Refresh. Always on
+        # screen, above the scrolling grid
+        top = TopBar("Decks")
+        self._result_count = top.add(QLabel())
         self._result_count.setObjectName("resultCount")
-        search_layout.addWidget(self._result_count)
-        self._search = QLineEdit()
+        # plain text, not the card search syntax
+        self._search = top.add(QLineEdit())
         self._search.setObjectName("searchInput")
         self._search.setPlaceholderText("Search decks by name…")
-        self._search.setFixedWidth(340)
+        self._search.setFixedWidth(SEARCH_WIDTH)
         self._search.textChanged.connect(self._on_search_changed)
-        search_layout.addWidget(self._search)
-        top_part.addWidget(search_row)
+        top.add(build_filter_button({
+            "active": ("Active only", self._active_only),
+            "commander": ("Commander only", self._commander_only),
+        }, self._on_filter_changed))
+        self._refresh_btn = top.add(QPushButton("Refresh decks"))
+        self._refresh_btn.setEnabled(app.is_logged_in)
+        self._refresh_btn.clicked.connect(self.refresh_requested.emit)
 
         # Scrollable grid
         scroll = QScrollArea()
@@ -115,10 +77,11 @@ class DecksScreen(QWidget):
 
         self._grid_container = QWidget()
         self._flow = FlowLayout(self._grid_container, margin=0, spacing=20)
-        self._grid_container.setContentsMargins(40, 0, 40, 40)
+        self._grid_container.setContentsMargins(40, 24, 40, 40)
 
         scroll.setWidget(self._grid_container)
-        outer.addWidget(StickyHeaderPage(top, scroll), 1)
+        outer.addWidget(top)
+        outer.addWidget(scroll, 1)
 
         self.rebuild_grid()
 
@@ -135,16 +98,12 @@ class DecksScreen(QWidget):
         self._name_filter = name_key(text.strip())
         self.rebuild_grid()
 
-    def _on_active_toggled(self, value: bool):
-        """Slot for the "Active only" toggle: updates the filter and
-        rebuilds the grid. value: the toggle's new checked state."""
-        self._active_only = value
-        self.rebuild_grid()
-
-    def _on_commander_toggled(self, value: bool):
-        """Slot for the "Commander only" toggle: updates the filter and
-        rebuilds the grid. value: the toggle's new checked state."""
-        self._commander_only = value
+    def _on_filter_changed(self, key: str, on: bool):
+        """The Filter menu: "active" / "commander" only was switched."""
+        if key == "active":
+            self._active_only = on
+        else:
+            self._commander_only = on
         self.rebuild_grid()
 
     def _filtered_decks(self):

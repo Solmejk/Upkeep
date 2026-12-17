@@ -72,7 +72,7 @@ class ToggleSwitch(QWidget):
         super().mousePressEvent(event)
 
     def paintEvent(self, event):
-        """Draws the track (amber when on, gray when off) and the knob at
+        """Draws the track (PRIMARY when on, gray when off) and the knob at
         its current animated position."""
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
@@ -82,9 +82,9 @@ class ToggleSwitch(QWidget):
 
         # Track
         if self._checked:
-            track_color = QColor(theme.ACCENT)
+            track_color = QColor(theme.PRIMARY)
         else:
-            track_color = QColor("#444444")
+            track_color = QColor(theme.INACTIVE)
         painter.setPen(Qt.NoPen)
         painter.setBrush(QBrush(track_color))
         painter.drawRoundedRect(QRectF(0, 0, w, h), radius, radius)
@@ -93,7 +93,7 @@ class ToggleSwitch(QWidget):
         knob_size = h - 4
         knob_x = self._knob_pos + 2
         knob_y = 2
-        painter.setBrush(QBrush(QColor("#ffffff")))
+        painter.setBrush(QBrush(QColor(theme.ON_PRIMARY if self._checked else theme.TEXT)))
         painter.drawEllipse(QRectF(knob_x, knob_y, knob_size, knob_size))
 
         painter.end()

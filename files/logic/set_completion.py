@@ -37,6 +37,7 @@ class SetProgress:
     total: int  # with variants (0 = size unknown)
     main_owned: int
     main_total: int
+    icon_url: str = ""  # the set symbol (SVG, black on transparent); "" when unknown
 
     @property
     def main_share(self) -> float:
@@ -50,7 +51,14 @@ class SetProgress:
 def _compact(s: dict) -> dict:
     return {"code": s.get("code", ""), "name": s.get("name", ""), "type": s.get("set_type", ""),
             "released": s.get("released_at", ""), "count": s.get("card_count", 0),
-            "printed": s.get("printed_size") or 0, "digital": s.get("digital", False)}
+            "printed": s.get("printed_size") or 0, "digital": s.get("digital", False),
+            # without Scryfall's "?<timestamp>" cache buster: the URL is a cache file name
+            "icon": (s.get("icon_svg_uri") or "").split("?")[0]}
+
+
+def icon_cache_name(code: str) -> str:
+    """The set symbol's file name in the image cache (see core.image_cache)."""
+    return f"set_icon_{code.lower()}"
 
 
 def cached_sets() -> tuple[dict, float]:
@@ -83,10 +91,13 @@ def fetch_sets() -> dict:
 
 def needs_fetch(sets: dict, fetched: float, cards) -> bool:
     """Whether the set list should be fetched again: never fetched, a week
-    old, or (at most daily) a set in the collection it doesn't know."""
+    old, cached without set symbols, or (at most daily) a set in the
+    collection it doesn't know."""
     age = time.time() - fetched
     if not sets or age > MAX_AGE:
         return True
+    if any("icon" not in s for s in sets.values()):
+        return True  # cached before set symbols were kept
     return age > MISSING_RETRY and any(c.set_code.lower() not in sets for c in cards)
 
 
@@ -119,7 +130,8 @@ def progress(cards, sets: dict) -> list[SetProgress]:
         result.append(SetProgress(
             code=code, name=s["name"] if s else names.get(code, code.upper()),
             set_type=s["type"] if s else "", released=s["released"] if s else "",
-            owned=len(numbers), total=total, main_owned=main_owned, main_total=main_total))
+            owned=len(numbers), total=total, main_owned=main_owned, main_total=main_total,
+            icon_url=s.get("icon", "") if s else ""))
     return result
 
 

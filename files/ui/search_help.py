@@ -5,7 +5,7 @@ screen's "Search syntax" page. Keep in sync with card_search.py.
 import html
 from ui import theme
 
-_ACCENT = theme.ACCENT
+_PRIMARY = theme.PRIMARY
 _MUTED = theme.MUTED
 
 
@@ -23,14 +23,14 @@ def _rows(rows):
 
 def _section(title, rows):
     return (
-        f"<h3 style='color:{_ACCENT}; margin-top:18px;'>{title}</h3>"
+        f"<h3 style='color:{_PRIMARY}; margin-top:18px;'>{title}</h3>"
         f"<table cellspacing='0'>{_rows(rows)}</table>"
     )
 
 
 SEARCH_HELP_HTML = f"""
 <p>The card search boxes on the <b>Collection</b> page and inside a deck
-understand <a href="https://scryfall.com/docs/syntax" style="color:{_ACCENT};">Scryfall's search syntax</a>.
+understand <a href="https://scryfall.com/docs/syntax" style="color:{_PRIMARY};">Scryfall's search syntax</a>.
 Combine as many filters as you like — results update when you stop typing,
 and a mistake in the query is explained next to the search box.</p>
 
@@ -125,14 +125,14 @@ name.</p>
     ("not:foil", "<code>not:</code> is the opposite of <code>is:</code>"),
 ])}
 
-<h3 style='color:{_ACCENT}; margin-top:18px;'>Regular expressions (regex)</h3>
+<h3 style='color:{_PRIMARY}; margin-top:18px;'>Regular expressions (regex)</h3>
 <p>For text patterns a plain word can't describe, put a regex between slashes:
 <code>o:/…/</code>. It works in <code>name:</code>, <code>o:</code>, <code>t:</code>,
 <code>ft:</code>, <code>a:</code> and <code>tag:</code> — and in tag rules
 (Settings → Tagger → All tags). It's standard (Python) regex: upper/lower case is
 ignored, it matches anywhere in the text, and <code>^</code> / <code>$</code>
 are the start / end of each line of rules text. Try patterns out at
-<a href="https://regex101.com" style="color:{_ACCENT};">regex101.com</a> (choose the Python flavor).</p>
+<a href="https://regex101.com" style="color:{_PRIMARY};">regex101.com</a> (choose the Python flavor).</p>
 
 {_section("Regex building blocks", [
     (".", "any one character"),

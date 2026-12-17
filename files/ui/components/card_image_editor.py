@@ -15,6 +15,7 @@ from services import scryfall
 from core.image_cache import get_image_path, get_original_image_path
 from models import artist_proofs
 from models.card import Printing
+from ui import theme
 
 ORIGINAL_WIDTH, ORIGINAL_HEIGHT = 250, 349
 PREVIEW_WIDTH, PREVIEW_HEIGHT = 220, 307
@@ -63,7 +64,7 @@ class CardImageEditorDialog(QDialog):
 
         divider = QFrame()
         divider.setFrameShape(QFrame.VLine)
-        divider.setStyleSheet("color: #2d2d2d;")
+        divider.setStyleSheet(f"color: {theme.BORDER};")
         body.addWidget(divider)
 
         # Preview: front + back as they'll look
@@ -196,7 +197,7 @@ def _show(label: QLabel, path, width: int = ORIGINAL_WIDTH, height: int = ORIGIN
     pixmap = QPixmap(str(path)) if path else QPixmap()
     if pixmap.isNull():
         label.setText("No image")
-        label.setStyleSheet("border: 1px dashed #444444; border-radius: 8px; color: #888888;")
+        label.setStyleSheet(f"border: 1px dashed {theme.INACTIVE}; border-radius: 8px; color: {theme.MUTED};")
     else:
         label.setStyleSheet("")
         label.setPixmap(pixmap.scaled(width, height, Qt.KeepAspectRatio, Qt.SmoothTransformation))

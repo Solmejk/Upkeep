@@ -1,12 +1,13 @@
 """Deck statistics for the deck detail screen: mana values and curve,
-color balance (mana symbols in costs), and mana production (lands +
-mana-producing permanents). Works on models.deck.Deck.cards (Copies);
+color balance (mana symbols in costs), and mana production (lands + the
+cards you tagged Ramp). Works on models.deck.Deck.cards (Copies);
 copies count individually. For double-faced cards the front face decides
 land / nonland.
 """
 
 import re
 
+from models import card_tags
 from models.card import copies_of
 
 CURVE_MAX = 7  # the curve's last bar collects mana value 7 and above
@@ -14,7 +15,7 @@ CURVE_MAX = 7  # the curve's last bar collects mana value 7 and above
 COLORS = "WUBRG"
 COLOR_KEYS = "WUBRGC"  # pie order: the five colors, then colorless
 LAND_TYPE_COLORS = {"Plains": "W", "Island": "U", "Swamp": "B", "Mountain": "R", "Forest": "G"}
-PERMANENT_TYPES = ("Artifact", "Creature", "Enchantment", "Planeswalker", "Battle")
+RAMP_TAG = "ramp"  # cards with this tag (or a tag under it) are the deck's ramp — any case
 
 
 def nonland_mana_values(cards: list) -> list[tuple[float, int]]:
@@ -61,33 +62,42 @@ def color_balance(cards: list[dict]) -> dict:
     return counts
 
 
-def mana_production(cards: list[dict], identity: list[str]) -> tuple[dict, int, int]:
-    """Which colors the deck's mana sources make: lands, plus permanents
-    that tap for mana (rocks, dorks, ...). Returns ({"W": n, ..., "C": n},
-    land sources, other sources) — a source counts once per color it can
-    make, per copy. identity: the commander's colors, for "any basic land"
-    fetches and "your commander's color identity" producers.
+def is_ramp(name: str) -> bool:
+    """The card is tagged Ramp — or with a tag under Ramp (e.g. "Mana rock"
+    with Ramp as its parent)."""
+    return any(RAMP_TAG in (t.lower() for t in card_tags.with_parents(tag))
+               for tag in card_tags.tags_for(name))
 
-    Moxfield has no produced-mana data, so it's read from each card's
+
+def mana_production(cards: list[dict], identity: list[str]) -> tuple[dict, int, int]:
+    """Which colors the deck's mana sources make: its lands, plus the
+    cards you tagged Ramp (is_ramp). Returns ({"W": n, ..., "C": n}, land
+    sources, ramp cards) — a source counts once per color it can make, per
+    copy; a ramp card counts even when its colors can't be read. identity:
+    the commander's colors, for "any basic land" searches and "your
+    commander's color identity" producers.
+
+    Moxfield has no produced-mana data, so colors are read from each card's
     text: "Add {G}" / "Add one mana of any color" clauses, basic land types
-    in the type line (dual lands), and the land types fetch lands search
-    for. One-shot spells (rituals, land-search sorceries) aren't sources."""
+    in a land's type line (dual lands), and the land types a card searches
+    for (fetch lands, Cultivate)."""
     counts = dict.fromkeys(COLOR_KEYS, 0)
-    land_sources = other_sources = 0
+    land_sources = ramp = 0
     for copies in copies_of(cards):
         card = copies.printing
-        if not card.is_land and not any(t in card.front_type for t in PERMANENT_TYPES):
-            continue
-        produced = _produced_colors(card, identity)
-        if not produced:
+        if card.is_land:
+            produced = _produced_colors(card, identity)
+            if not produced:
+                continue
+            land_sources += copies.quantity
+        elif is_ramp(copies.name):
+            produced = _produced_colors(card, identity)
+            ramp += copies.quantity
+        else:
             continue
         for color in produced:
             counts[color] += copies.quantity
-        if card.is_land:
-            land_sources += copies.quantity
-        else:
-            other_sources += copies.quantity
-    return counts, land_sources, other_sources
+    return counts, land_sources, ramp
 
 
 def _produced_colors(card, identity: list[str]) -> set:
@@ -105,14 +115,15 @@ def _produced_colors(card, identity: list[str]) -> set:
     if card.is_land:
         subtypes = card.front_type.split("—")[1] if "—" in card.front_type else ""
         colors.update(c for land_type, c in LAND_TYPE_COLORS.items() if land_type in subtypes)
-        search = re.search(r"search your library for (?:an? |up to \w+ )?(.+?) cards?", text, re.IGNORECASE)
-        if search:
-            wanted = search.group(1)
-            colors.update(c for land_type, c in LAND_TYPE_COLORS.items() if land_type in wanted)
-            if "basic land" in wanted.lower():
-                colors.update(identity)
         if card.name == "Wastes":
             colors.add("C")
+    # the lands it searches for (fetch lands, Cultivate, Rampant Growth)
+    search = re.search(r"search your library for (?:an? |up to \w+ )?(.+?) cards?", text, re.IGNORECASE)
+    if search:
+        wanted = search.group(1)
+        colors.update(c for land_type, c in LAND_TYPE_COLORS.items() if land_type in wanted)
+        if "basic land" in wanted.lower():
+            colors.update(identity)
     # Only the commander's colors (and colorless) matter in the deck — and
     # "any color" sources like Command Tower / Arcane Signet can't make
     # anything else anyway.

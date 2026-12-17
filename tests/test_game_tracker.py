@@ -4,7 +4,7 @@ Each test gets its own empty tracker file in a temporary folder."""
 import pytest
 
 from models.game_tracker import (
-    ELO_START, DeckRef, GameTracker, GameTrackerError, Seat, GUEST, MOXFIELD,
+    ELO_START, DeckRef, GameTracker, GameTrackerError, Seat, MOXFIELD,
 )
 
 
@@ -211,3 +211,28 @@ def test_deck_history_and_matchups(tracker):
     assert len(tracker.deck_elo_history(konrad.key)) == 4
     record = {m["deck"].name: (m["wins"], m["losses"]) for m in tracker.deck_matchups(konrad.key)}
     assert record == {"Elves": (2, 0), "Atraxa": (0, 1)}
+    played = tracker.deck_games(konrad.key)
+    assert [g.date for g, _ in played] == sorted((g.date for g, _ in played), reverse=True)
+    assert len(played) == 3 and all(seat.player_id == me.id for _, seat in played)
+
+
+def test_commanders_of_other_players_moxfield_decks(tracker, monkeypatch):
+    me, bob, ann = tracker.add_moxfield("Solmejk"), tracker.add_moxfield("Bob"), tracker.add_guest("Ann")
+    tracker.add_game(seats((me, DeckRef("Konrad", "moxfield", "mine", "Syr Konrad")),  # commander known
+                           (bob, deck("Reanimator", "bobs")),                         # from Bob's deck list
+                           (ann, "Elves")),                                           # typed in
+                     None, "2026-01-01")
+    assert tracker.moxfield_decks_without_commander() == ["bobs"]
+
+    import models.game_tracker as gt
+    monkeypatch.setattr(gt.moxfield, "fetch_deck", lambda deck_id: {
+        "boards": {"commanders": {"cards": {"x": {"card": {"name": "Terra, Magical Adept"}}}}}})
+    assert gt.fetch_moxfield_commander("bobs") == "Terra, Magical Adept"
+    monkeypatch.setattr(gt.moxfield, "fetch_deck", lambda deck_id: {"boards": {"mainboard": {"cards": {}}}})
+    assert gt.fetch_moxfield_commander("bobs") == ""
+
+    tracker.set_commander("bobs", "Terra, Magical Adept")
+    assert tracker.moxfield_decks_without_commander() == []
+    reloaded = GameTracker(tracker._path)
+    assert reloaded.moxfield_decks_without_commander() == []
+    assert any(s.deck.commander == "Terra, Magical Adept" for g in reloaded.games for s in g.seats)

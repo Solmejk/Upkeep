@@ -74,10 +74,13 @@ CARD_TAGS_PATH = DATA_DIR / "card_tags.json"  # your tags per card name, see mod
 TAG_INFO_PATH = DATA_DIR / "tag_info.json"  # tag parents + descriptions, see models.card_tags
 GAME_TRACKER_PATH = DATA_DIR / "game_tracker.json"  # players + games, see models.game_tracker
 TOKEN_PRINTINGS_PATH = DATA_DIR / "token_printings.json"  # chosen default printing per token
+TOKEN_PRINTER_SETTINGS_PATH = DATA_DIR / "token_printer.json"  # remembers the last save folder
 PRICE_HISTORY_PATH = DATA_DIR / "price_history.json"  # per-printing prices per day, see models.price_history
 ARTIST_PROOFS_DIR = DATA_DIR / "artist_proofs"  # the user's proof images (copied in)
 ARTIST_PROOFS_PATH = DATA_DIR / "artist_proofs.json"  # proof index: "set|cn" -> files
 PURCHASES_DIR = DATA_DIR / "purchases"  # imported Cardmarket purchases, one JSON each
+# which tags go together — calculated in Settings (logic.tag_synergy), see models.tag_synergy
+TAG_SYNERGY_PATH = DATA_DIR / "tag_synergy.json"
 
 
 def user_cache_path(username: str) -> Path:

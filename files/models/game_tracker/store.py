@@ -14,7 +14,7 @@ from core import paths
 
 from . import stats
 from .data import (
-    FILE_VERSION, GUEST, MAX_PLAYERS, MIN_PLAYERS, MOXFIELD, Game, GameTrackerError, Player, _new_id,
+    DECK_MOXFIELD, FILE_VERSION, GUEST, MAX_PLAYERS, MIN_PLAYERS, MOXFIELD, Game, GameTrackerError, Player, _new_id,
 )
 
 
@@ -235,6 +235,33 @@ class GameTracker:
     def deck_matchups(self, deck_key: tuple) -> list:
         """A deck's head-to-head record against every deck it has met."""
         return stats.deck_matchups(self, deck_key)
+
+    def moxfield_decks_without_commander(self) -> list:
+        """Deck ids of the Moxfield decks in games whose commander isn't
+        known (e.g. picked from another player's deck list), oldest first."""
+        ids = []
+        for game in self.games:
+            for seat in game.seats:
+                d = seat.deck
+                if d.source == DECK_MOXFIELD and d.deck_id and not d.commander and d.deck_id not in ids:
+                    ids.append(d.deck_id)
+        return ids
+
+    def set_commander(self, deck_id: str, commander: str):
+        """Records a Moxfield deck's commander in every game it was played
+        in (see fetch_moxfield_commander), and saves."""
+        changed = False
+        for game in self.games:
+            for seat in game.seats:
+                if seat.deck.deck_id == deck_id and seat.deck.commander != commander:
+                    seat.deck.commander = commander
+                    changed = True
+        if changed:
+            self.save()
+
+    def deck_games(self, deck_key: tuple) -> list:
+        """[(game, seat)] — the games a deck was played in, newest first."""
+        return stats.deck_games(self, deck_key)
 
     def deck_pilots(self, deck_key: tuple) -> list:
         """[(player, games, wins)] — who has played a deck."""

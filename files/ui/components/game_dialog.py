@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QRadioButton, QButtonGroup, QDateEdit, QLineEdit, QInputDialog, QMessageBox, QWidget,
 )
 
+from core.text_format import QT_DATE_FORMAT
 from models import game_tracker as gt
 from ui.background import run_in_background
 
@@ -73,7 +74,7 @@ class GameDialog(QDialog):
         date_label.setObjectName("settingsLabel")
         date_row.addWidget(date_label)
         self._date = QDateEdit(calendarPopup=True)
-        self._date.setDisplayFormat("yyyy-MM-dd")
+        self._date.setDisplayFormat(QT_DATE_FORMAT)  # shown dd-mm-yyyy; saved as ISO below
         self._date.setDate(QDate.fromString(game.date, "yyyy-MM-dd") if game else QDate.currentDate())
         date_row.addWidget(self._date)
         date_row.addStretch()

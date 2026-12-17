@@ -1,7 +1,9 @@
 """TokenPrinterScreen (an app on the Other Apps page): pick a Moxfield
 deck, choose how many copies of each of its tokens to print (default 2),
 and save a print-ready Word document — see token_print.py. Uses your
-default token printings (models.token_printings).
+default token printings (models.token_printings); clicking a token's
+picture picks another printing for this sheet only (the default is back
+the next time the deck is chosen or the page opens).
 """
 
 import os
@@ -14,20 +16,18 @@ from PySide6.QtWidgets import (
     QScrollArea, QFrame, QFileDialog, QMessageBox, QSizePolicy,
 )
 
-from core import cache_io
-from core import paths
 from importers import token_print
 from core.text_format import plural
 from models import token_printings
-from ui.components.section_card import add_page_header
+from ui.components.page_bar import TopBar
 from ui.background import run_in_background
 from ui.components.image_tile import ImageTile
 from ui.components.token_sheet_preview import TokenSheetPreview
 from ui.layout_utils import clear_layout
+from ui import theme
 
 DEFAULT_COPIES = 2
 THUMB_W, THUMB_H = 100, 140
-SETTINGS_PATH = paths.DATA_DIR / "token_printer.json"  # remembers the last save folder
 
 
 class TokenPrinterScreen(QWidget):
@@ -40,11 +40,15 @@ class TokenPrinterScreen(QWidget):
         self._rows = []  # [(token, spinbox)] for the selected deck
         self._bg_tasks = []  # keeps background tasks alive — see ui/background.py
 
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(40, 30, 40, 30)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+        root.addWidget(TopBar("Token Printer", on_back=self.back_requested.emit))
+        body = QWidget()
+        root.addWidget(body, 1)
+        outer = QVBoxLayout(body)
+        outer.setContentsMargins(40, 24, 40, 30)
         outer.setSpacing(14)
-
-        add_page_header(outer, "Token Printer", self.back_requested.emit)
 
         description = QLabel(
             "Pick a deck and how many of each token to print. The document has the tokens at real "
@@ -115,7 +119,7 @@ class TokenPrinterScreen(QWidget):
         preview_scroll.setWidget(self._preview)
         preview_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         preview_scroll.setMinimumWidth(320)
-        # the pages fill the preview column's width (within the preview's limits)
+        # the pages fill the preview column's width: side by side when they fit, then wrapping
         self._preview_viewport = preview_scroll.viewport()
         self._preview_viewport.installEventFilter(self)
         right.addWidget(preview_scroll, 1)
@@ -127,7 +131,7 @@ class TokenPrinterScreen(QWidget):
         than asking Qt for it: while the app shuts down this still runs,
         with the scroll area already deleted."""
         if event.type() == QEvent.Resize and obj is self._preview_viewport:
-            self._preview.set_page_width(event.size().width() - 4)
+            self._preview.set_available_width(event.size().width() - 4)
         return False  # never swallows the event
 
     # ------------------------------------------------------------ decks
@@ -168,7 +172,9 @@ class TokenPrinterScreen(QWidget):
             return
 
         for token in tokens:
-            self._list_layout.addWidget(self._token_row(token))
+            row, copies = self._token_row(token, DEFAULT_COPIES)
+            self._list_layout.addWidget(row)
+            self._rows.append((token, copies))
         self._list_layout.addStretch()
         self._update_summary()
 
@@ -179,8 +185,10 @@ class TokenPrinterScreen(QWidget):
         self._list_layout.addWidget(note)
         self._list_layout.addStretch()
 
-    def _token_row(self, token: dict) -> QWidget:
-        """One token: thumbnail, name + what makes it, copies box."""
+    def _token_row(self, token, count: int):
+        """One token: thumbnail (click: another printing for this sheet),
+        name + what makes it, copies box set to `count`. Returns the row
+        and its copies box."""
         row = QFrame()
         row.setObjectName("settingsSection")
         # its own height only — with few tokens, the empty space goes below
@@ -195,6 +203,9 @@ class TokenPrinterScreen(QWidget):
         for caption in thumb.findChildren(QLabel, "imageTileCaption"):
             caption.hide()  # the name is beside it — no empty caption space under the image
         thumb.request_image_load()
+        thumb.setCursor(Qt.PointingHandCursor)
+        thumb.setToolTip("Choose a printing for this sheet")
+        thumb.clicked.connect(lambda _payload: self._pick_printing(row))
         layout.addWidget(thumb)
 
         text = QVBoxLayout()  # centred beside the image (stretch above and below)
@@ -207,6 +218,11 @@ class TokenPrinterScreen(QWidget):
         made_by.setObjectName("settingsDescription")
         made_by.setWordWrap(True)
         text.addWidget(made_by)
+        if token.printing.scryfall_id != token_printings.apply(token).printing.scryfall_id:
+            one_time = QLabel(f"This sheet only: {token.printing.set_code.upper()} #{token.printing.cn}")
+            one_time.setObjectName("settingsDescription")
+            one_time.setStyleSheet(f"color: {theme.PRIMARY};")
+            text.addWidget(one_time)
         text.addStretch()
         layout.addLayout(text, 1)
 
@@ -215,7 +231,7 @@ class TokenPrinterScreen(QWidget):
         copies = QSpinBox()
         copies.setObjectName("basicLandCount")
         copies.setRange(0, 30)
-        copies.setValue(DEFAULT_COPIES)
+        copies.setValue(count)
         # its own arrows are hidden in the stylesheet (basicLandCount) — not
         # with NoButtons, which squashes the number from Qt 6.12 (style.qss)
         copies.setFixedWidth(56)
@@ -233,8 +249,26 @@ class TokenPrinterScreen(QWidget):
             stepper.addWidget(btn)
         layout.addLayout(stepper)
 
-        self._rows.append((token, copies))
-        return row
+        return row, copies
+
+    def _pick_printing(self, row: QWidget):
+        """A token's picture clicked: the printing picker, one-time — the
+        chosen printing replaces this row's token (same count) for this
+        sheet only; nothing is saved."""
+        from ui.components.token_printing_dialog import TokenPrintingDialog
+        i = next((i for i, (_, spin) in enumerate(self._rows) if spin.parent() is row), None)
+        if i is None:
+            return
+        token, spin = self._rows[i]
+        dialog = TokenPrintingDialog(self.window(), token, one_time=True)
+        if not dialog.exec() or dialog.chosen_printing is None:
+            return
+        token = token_printings.with_printing(token, dialog.chosen_printing)
+        new_row, new_spin = self._token_row(token, spin.value())
+        self._list_layout.replaceWidget(row, new_row)
+        row.deleteLater()
+        self._rows[i] = (token, new_spin)
+        self._update_summary()
 
     def _update_summary(self):
         total = sum(spin.value() for _, spin in self._rows)
@@ -246,8 +280,7 @@ class TokenPrinterScreen(QWidget):
     # --------------------------------------------------------- document
     def _on_create(self):
         deck_name = self._deck_combo.currentText()
-        settings = cache_io.read_json(SETTINGS_PATH) or {}
-        folder = settings.get("last_folder") or str(Path.home() / "Documents")
+        folder = str(token_print.last_folder())
         safe_name = "".join(c for c in deck_name if c not in '<>:"/\\|?*').strip()
         path, _ = QFileDialog.getSaveFileName(
             self, "Save token sheet", os.path.join(folder, f"{safe_name} tokens.docx"),
@@ -256,7 +289,7 @@ class TokenPrinterScreen(QWidget):
             return
         if not path.lower().endswith(".docx"):
             path += ".docx"
-        cache_io.write_json(SETTINGS_PATH, {**settings, "last_folder": str(Path(path).parent)}, indent=1)
+        token_print.remember_folder(Path(path))
 
         jobs = [(token, spin.value()) for token, spin in self._rows]
         self._create_btn.setEnabled(False)

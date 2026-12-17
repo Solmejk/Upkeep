@@ -10,9 +10,9 @@ import random
 import traceback
 from pathlib import Path
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QThreadPool, QTimer
 from PySide6.QtWidgets import (
-    QMainWindow, QWidget, QHBoxLayout, QStackedWidget, QMessageBox, QInputDialog, QFileDialog,
+    QApplication, QMainWindow, QWidget, QHBoxLayout, QStackedWidget, QMessageBox, QInputDialog, QFileDialog,
 )
 
 from app import MTGApp
@@ -103,10 +103,14 @@ class MainWindow(QMainWindow):
             lambda: self._start_refresh(sync.refresh_prices, "Settings", "settings_screen"))
         self.settings_screen.import_collection_requested.connect(self._import_collection)
         self.settings_screen.tagger_requested.connect(self._start_tagger)
+        # new tag synergy links: Home's commander of the day picks its partners again
+        self.settings_screen.synergy_changed.connect(
+            lambda: self._replace_screen("home_screen", self._new_home_screen()))
         self._tagger_queue = []  # Settings → Tagger: cards still to show
 
         # Cache clearing (settings screen)
         self.settings_screen.clear_cache_requested.connect(self._clear_cache)
+        self.settings_screen.reset_requested.connect(self._reset_app)
 
         root_layout.addWidget(self.sidebar)
         root_layout.addWidget(self.stack, 1)
@@ -130,7 +134,7 @@ class MainWindow(QMainWindow):
         # Player popout (Game Tracker: click a player's name)
         self.player_modal = PlayerModal(self)
         self.game_tracker_screen.player_clicked.connect(self._show_player)
-        self.tracker_deck_modal = TrackerDeckModal(self)
+        self.tracker_deck_modal = TrackerDeckModal(self.app, self)
         self.game_tracker_screen.deck_clicked.connect(self._show_tracker_deck)
 
         QTimer.singleShot(50, self._lazy_load_decks)
@@ -180,9 +184,7 @@ class MainWindow(QMainWindow):
 
     def _new_home_screen(self) -> HomeScreen:
         screen = HomeScreen(self.app)
-        screen.card_clicked.connect(self._show_card)          # a showcase card
-        screen.player_clicked.connect(self._show_player)      # your Elo
-        screen.deck_clicked.connect(self._show_tracker_deck)  # your best deck
+        screen.card_clicked.connect(self._show_card)  # the commander of the day or a partner
         return screen
 
     def _new_decks_screen(self) -> DecksScreen:
@@ -398,9 +400,9 @@ class MainWindow(QMainWindow):
     def _clear_cache(self, targets: list):
         """Slot for SettingsScreen.clear_cache_requested: clears each
         selected cache category on disk, then rebuilds the data screens
-        to reflect it. targets: list of "collection"/"decks"/"profile"/
-        "images". Clearing "profile" also logs the user out — see the
-        comment below for why that's necessary."""
+        to reflect it. targets: clear_cache.CATEGORIES names. Clearing
+        "profile" also logs the user out — see the comment below for why
+        that's necessary."""
         for target in targets:
             clear_cache.clear(target)
 
@@ -411,8 +413,24 @@ class MainWindow(QMainWindow):
             # way to tell the app has actually forgotten everything about them.
             self.app.logout()
             session.clear_username()
+        if "saved" in targets:
+            self.availability_screen.refresh_saved()
 
         self._rebuild_data_screens()
+
+    def _reset_app(self):
+        """Slot for SettingsScreen.reset_requested (already confirmed there):
+        deletes the cache and all your data, then closes Upkeep — what it
+        holds in memory belongs to the old state, so the next start begins
+        fresh."""
+        pool = QThreadPool.globalInstance()  # background loads mustn't write files back mid-reset
+        pool.clear()
+        pool.waitForDone()
+        clear_cache.reset_app()
+        QMessageBox.information(
+            self, "Upkeep reset", "Everything has been deleted. Upkeep will now close — start it again "
+            "to begin fresh.")
+        QApplication.instance().quit()
 
     def _rebuild_data_screens(self):
         """Reflect whatever is currently on disk (after a cache clear or a

@@ -32,7 +32,7 @@ from core.languages import DEFAULT_LANGUAGE, language_name
 from models.card import ETCHED, FOIL, Copies, as_copies
 from ui.components.image_tile import round_pixmap
 from ui.components.overlay_modal import OverlayModal
-from ui.components.value_chart import ValueChart
+from ui.components.line_chart import LineChart
 from models import card_tags, price_history, token_printings
 from core.paths import ASSETS_DIR
 from core.text_format import euro
@@ -45,17 +45,17 @@ CARD_IMG_WIDTH = 360
 CARD_IMG_HEIGHT = 504  # 5:7 ratio, scaled up
 CARD_IMG_RADIUS = 18
 FLIP_BUTTON_SIZE = 34
-FLIP_BUTTON_STYLE = """
-QToolButton {
+FLIP_BUTTON_STYLE = f"""
+QToolButton {{
     background-color: rgba(26, 26, 26, 200);
     border: 1px solid rgba(232, 232, 232, 70);
     border-radius: 17px;
     padding: 0;
-}
-QToolButton:hover {
+}}
+QToolButton:hover {{
     background-color: rgba(26, 26, 26, 240);
-    border: 1px solid #e8a838;
-}
+    border: 1px solid {theme.PRIMARY};
+}}
 """
 
 # Width stays constant; height fits each card's content exactly (never
@@ -178,7 +178,7 @@ class CardModal(OverlayModal):
 
         # Price over time for this printing (+ finish) — collection cards
         # only (others have no history); see models.price_history
-        self._price_chart = ValueChart(
+        self._price_chart = LineChart(
             title="Price history",
             empty_text="No price history yet — it starts with the next collection refresh.")
         self._price_chart.setFixedSize(CARD_IMG_WIDTH, 170)
@@ -254,7 +254,7 @@ class CardModal(OverlayModal):
         history = []
         if PRICE_HISTORY not in self._hidden and card.scryfall_id:
             history = price_history.series(card.scryfall_id, copies.is_foil)
-        self._price_chart.setHistory(history)
+        self._price_chart.set_points(history)
         self._price_chart.setVisible(bool(history))
 
         owned = [] if OWNED in self._hidden else availability.owned_printings(self._app.collection, copies.name)
@@ -295,12 +295,12 @@ class CardModal(OverlayModal):
 
     def _show_tags(self):
         """The card's tags under its details, and the tag button lit
-        (orange) when it has any."""
+        (PRIMARY) when it has any."""
         tags = card_tags.tags_for(self._copies.name)
         self._tag_btn.setVisible(TAGS not in self._hidden)
         self._tags_label.setText("Tags: " + " · ".join(tags))
         self._tags_label.setVisible(bool(tags) and TAGS not in self._hidden)
-        self._tag_btn.setIcon(tinted_icon(ASSETS_DIR / "tag.png", theme.ACCENT if tags else theme.TEXT, size=18))
+        self._tag_btn.setIcon(tinted_icon(ASSETS_DIR / "tag.png", theme.PRIMARY if tags else theme.TEXT, size=18))
         self._tag_btn.setToolTip("Tags: " + ", ".join(tags) + " — click to edit" if tags else "Add tags")
 
     def _edit_tags(self):

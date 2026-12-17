@@ -14,32 +14,33 @@ from ui.image_loader import ImageLoader
 from ui import theme
 from models.card import as_copies
 
-MIN_PAGE_PX_W, MAX_PAGE_PX_W = 300, 640  # page width range — it grows with the window (set_page_width)
-PAGE_GAP = 34             # between pages (room for the "Page n of m" label)
-PAPER = QColor("#f4f4f4")
-PLACEHOLDER = QColor("#d0d0d0")
+MIN_PAGE_PX_W, MAX_PAGE_PX_W = 300, 640  # page width range — it grows with the window (set_available_width)
+PAGE_GAP = 34             # below each page (room for the "Page n of m" label)
+COLUMN_GAP = 24           # between pages side by side
+PAPER = QColor(theme.PRINT_PAPER)
+PLACEHOLDER = QColor(theme.PRINT_PLACEHOLDER)
 TEXT_MUTED = QColor(theme.MUTED)
 MARK = QColor("black")  # crop marks
 NORMAL_CORNER_PX = 22   # corner radius of Scryfall's normal images (488 px wide)
 
 
 class TokenSheetPreview(QWidget):
+    """The pages side by side, as many to a row as fit the available
+    width (each at least MIN_PAGE_PX_W wide), then wrapping; a single
+    row's pages grow to fill the width, up to MAX_PAGE_PX_W each."""
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self._slots = []  # one token per printed copy, in document order
         self._pixmaps = {}  # cache name -> rotated QPixmap
         self._requested = set()
-        self.set_page_width(MIN_PAGE_PX_W)
-
-    def set_page_width(self, px: int):
-        """Scales the pages to `px` wide (clamped to the allowed range)."""
-        px = max(MIN_PAGE_PX_W, min(MAX_PAGE_PX_W, int(px)))
-        self._page_px_w = px
-        self._scale = px / tp.PAGE_W_MM  # px per mm
-        self._page_px_h = round(tp.PAGE_H_MM * self._scale)
-        self.setFixedWidth(px)
+        self._available_w = MIN_PAGE_PX_W
         self._resize_for_pages()
-        self.update()
+
+    def set_available_width(self, px: int):
+        """Lays the pages out to fit `px` wide."""
+        self._available_w = max(MIN_PAGE_PX_W, int(px))
+        self._resize_for_pages()
 
     def set_items(self, tokens_with_counts: list):
         """[(token, copies)] — repaints the pages for these counts."""
@@ -53,8 +54,25 @@ class TokenSheetPreview(QWidget):
         return -(-len(self._slots) // tp.PER_PAGE)  # ceil
 
     def _resize_for_pages(self):
+        """Picks the columns and page size for the available width and the
+        page count, then sizes the widget to hold them."""
         pages = max(self.page_count(), 1)
-        self.setFixedHeight(pages * (self._page_px_h + PAGE_GAP))
+        avail = self._available_w
+        fit = max(1, (avail + COLUMN_GAP) // (MIN_PAGE_PX_W + COLUMN_GAP))
+        self._columns = min(pages, fit)
+        page_w = (avail - (self._columns - 1) * COLUMN_GAP) // self._columns
+        self._page_px_w = max(MIN_PAGE_PX_W, min(MAX_PAGE_PX_W, page_w))
+        self._scale = self._page_px_w / tp.PAGE_W_MM  # px per mm
+        self._page_px_h = round(tp.PAGE_H_MM * self._scale)
+        rows = -(-pages // self._columns)  # ceil
+        self.setFixedSize(self._columns * self._page_px_w + (self._columns - 1) * COLUMN_GAP,
+                          rows * (self._page_px_h + PAGE_GAP))
+        self.update()
+
+    def _page_origin(self, page: int) -> tuple[float, float]:
+        """The top-left corner of page `page` (0-based) in the grid."""
+        row, col = divmod(page, self._columns)
+        return col * (self._page_px_w + COLUMN_GAP), row * (self._page_px_h + PAGE_GAP)
 
     # ---------------------------------------------------------- images
     def _request_image(self, token):
@@ -92,12 +110,12 @@ class TokenSheetPreview(QWidget):
         # corner (the margins) plus the grid's offset in it — as token_print
         ox, oy = tp.MARGIN_MM + tp.GRID_X_MM, tp.MARGIN_MM + tp.GRID_Y_MM
         for page in range(pages):
-            top = self._paint_page(painter, page)
+            left, top = self._paint_page(painter, page)
             on_page = min(tp.PER_PAGE, len(self._slots) - page * tp.PER_PAGE)
             for slot in range(on_page):
                 i = page * tp.PER_PAGE + slot
                 row, col = divmod(slot, tp.PER_ROW)
-                rect = QRectF((ox + col * tp.IMAGE_WIDTH_MM) * s,
+                rect = QRectF(left + (ox + col * tp.IMAGE_WIDTH_MM) * s,
                               top + (oy + row * tp.IMAGE_HEIGHT_MM) * s,
                               tp.IMAGE_WIDTH_MM * s, tp.IMAGE_HEIGHT_MM * s)
                 card = as_copies(self._slots[i]).printing
@@ -112,21 +130,21 @@ class TokenSheetPreview(QWidget):
             # crop marks (token_print.crop_marks is relative to the printable area)
             painter.setPen(QPen(MARK, max(1.0, tp.MARK_WIDTH_MM * s)))
             for x1, y1, x2, y2 in tp.crop_marks(on_page):
-                painter.drawLine(QPointF((tp.MARGIN_MM + x1) * s, top + (tp.MARGIN_MM + y1) * s),
-                                 QPointF((tp.MARGIN_MM + x2) * s, top + (tp.MARGIN_MM + y2) * s))
+                painter.drawLine(QPointF(left + (tp.MARGIN_MM + x1) * s, top + (tp.MARGIN_MM + y1) * s),
+                                 QPointF(left + (tp.MARGIN_MM + x2) * s, top + (tp.MARGIN_MM + y2) * s))
 
             painter.setPen(TEXT_MUTED)
-            painter.drawText(QRectF(0, top + self._page_px_h + 4, self._page_px_w, 20),
+            painter.drawText(QRectF(left, top + self._page_px_h + 4, self._page_px_w, 20),
                              Qt.AlignHCenter | Qt.AlignTop, f"Page {page + 1} of {pages}")
         painter.end()
 
-    def _paint_page(self, painter, page: int) -> float:
-        """Draws one blank sheet; returns its top y."""
-        top = page * (self._page_px_h + PAGE_GAP)
+    def _paint_page(self, painter, page: int) -> tuple[float, float]:
+        """Draws one blank sheet; returns its top-left corner."""
+        left, top = self._page_origin(page)
         painter.setPen(Qt.NoPen)
         painter.setBrush(PAPER)
-        painter.drawRect(QRectF(0, top, self._page_px_w, self._page_px_h))
-        return top
+        painter.drawRect(QRectF(left, top, self._page_px_w, self._page_px_h))
+        return left, top
 
 
 def _square_corners(image: QImage) -> QImage:

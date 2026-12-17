@@ -1,12 +1,20 @@
-"""DeckDetailScreen: full-page view of a single deck's contents, opened
-from DecksScreen. Shows the deck's name/value, an active/archived toggle,
-and its cards grouped by type in a scrollable grid (via
-ui.components.card_section).
+"""DeckDetailScreen: full-page view of a single deck, opened from
+DecksScreen.
+
+    Top bar     ← Back, the deck's name (+ Game Tracker Elo), the language
+                check | Active switch, Sort (how the cards are grouped:
+                type / mana value / color / tag / mana sources), search.
+    Left panel  the hovered card, large (CardPreview), with the deck's
+                charts under it — clicking a mana curve bar jumps to those
+                cards, clicking mana production puts the mana sources on top.
+    Middle      the Game Tracker Elo graph (with games), then the cards in
+                sections (ui.components.card_section).
+    Bottom bar  the deck's value | how many cards of each type.
 """
 
 import html
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea,
 )
@@ -16,10 +24,13 @@ from logic import deck_stats
 from core.text_format import euro, plural, search_results
 from models import deck_languages
 from models import token_printings
-from ui.components.section_card import back_button
-from ui.components.card_section import build_card_section, rebuild_card_sections, quantity_caption
-from ui.components.deck_stats_row import DeckStatsRow, average_text
+from ui.components.card_preview import CardPreview
+from ui.components.page_bar import BottomBar, TopBar
+from ui.components.card_section import GROUPINGS, build_card_section, rebuild_card_sections, quantity_caption, type_counts
+from ui.components.dropdown_button import build_sort_button, set_sort_mode
+from ui.components.deck_stats_row import DeckStatsRow
 from ui.components.deck_elo_block import DeckEloBlock
+from ui import theme
 from ui.theme import elo_color
 from ui.components.language_check_dialog import LanguageCheckDialog
 from ui.components.search_box import SearchBox
@@ -27,6 +38,7 @@ from ui.components.toggle_switch import ToggleSwitch
 from ui.components.sticky_page import StickyHeaderPage
 from models.card import as_copies
 
+FOLLOW_MS = 1500  # how long a chart click's section is kept on top while the page settles
 
 class DeckDetailScreen(QWidget):
     """Detail view for a single deck. Call show_deck(deck) to swap
@@ -46,108 +58,91 @@ class DeckDetailScreen(QWidget):
         self.app = app
         self.deck = None
         self._search_predicate = None  # card filter from the search box, or None
+        self._group_by = "type"  # how the cards are split into sections (GROUPINGS) — kept from deck to deck
+        self._sections = {}  # {section name: widget} on screen (rebuild_sections)
+        self._scroll_target = None  # the section _scroll_to keeps at the top, while the page settles
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
-        # everything above the card sections: stays put in a big window,
-        # scrolls away otherwise (StickyHeaderPage, added at the end)
+        # Top bar: ← Back, the deck's name (+ Elo), language check |
+        # Active, Sort, search. Always on screen, above the scrolling page.
+        self._top_bar = TopBar(on_back=self.back_requested.emit)
+        self.active_label = self._top_bar.add(QLabel("Active"))
+        self.active_label.setObjectName("activeLabel")
+        self.active_toggle = self._top_bar.add(ToggleSwitch())
+        self.active_toggle.toggled.connect(self._toggle_active)
+        self._sort_btn = self._top_bar.add(build_sort_button(GROUPINGS, self._group_by, self._on_group_by_changed))
+        # Card search within this deck (Scryfall syntax)
+        self._search = self._top_bar.add(
+            SearchBox("Search this deck… e.g. t:creature mv<=2", context_fn=self._search_context))
+        self._search.search_changed.connect(self._on_search_changed)
+        # Moxfield decks: cards whose printing is owned in another / several
+        # languages — click to confirm which copies the deck uses (after the name)
+        self._language_btn = self._top_bar.add_left(QPushButton())
+        self._language_btn.setObjectName("languageWarning")
+        self._language_btn.setCursor(Qt.PointingHandCursor)
+        self._language_btn.clicked.connect(self._open_language_check)
+        outer.addWidget(self._top_bar)
+
+        # everything between the bar and the card sections: stays put in a
+        # big window, scrolls away otherwise (StickyHeaderPage, at the end)
         top = QWidget()
         top_part = QVBoxLayout(top)
         top_part.setContentsMargins(0, 0, 0, 0)
         top_part.setSpacing(0)
 
-        # Top bar (back button)
-        top_bar = QHBoxLayout()
-        top_bar.setContentsMargins(40, 30, 40, 10)
-
-        back_btn = back_button(self.back_requested.emit)
-        top_bar.addWidget(back_btn)
-        top_bar.addStretch()
-
-        # Card search within this deck (Scryfall syntax)
-        self._search = SearchBox("Search this deck… e.g. t:creature mv<=2", context_fn=self._search_context)
-        self._search.search_changed.connect(self._on_search_changed)
-        top_bar.addWidget(self._search)
-        top_part.addLayout(top_bar)
-
-        # Header (name + value on left, active toggle on right)
-        header = QWidget()
-        header_layout = QHBoxLayout(header)
-        header_layout.setContentsMargins(40, 0, 40, 20)
-        header_layout.setSpacing(20)
-
-        # Left column: title stacked over value
-        left_column = QWidget()
-        left_layout = QVBoxLayout(left_column)
-        left_layout.setContentsMargins(0, 0, 0, 0)
-        left_layout.setSpacing(2)
-
-        self.title_label = QLabel()
-        self.title_label.setObjectName("screenTitle")
-        self.title_label.setTextFormat(Qt.RichText)  # name + Game Tracker Elo (see show_deck)
-        left_layout.addWidget(self.title_label)
-
-        self.value_label = QLabel()
-        self.value_label.setObjectName("deckDetailValue")
-        left_layout.addWidget(self.value_label)
-
-        self._avg_mv_label = QLabel()
-        self._avg_mv_label.setObjectName("settingsLabel")
-        left_layout.addWidget(self._avg_mv_label)
-
-        # Moxfield decks: cards whose printing is owned in another / several
-        # languages — click to confirm which copies the deck uses
-        self._language_btn = QPushButton()
-        self._language_btn.setObjectName("languageWarning")
-        self._language_btn.setCursor(Qt.PointingHandCursor)
-        self._language_btn.clicked.connect(self._open_language_check)
-        left_layout.addWidget(self._language_btn, 0, Qt.AlignLeft)
-
-        header_layout.addWidget(left_column)
-        header_layout.addStretch()
-
-        # Right: active label + toggle
-        toggle_row = QWidget()
-        toggle_layout = QHBoxLayout(toggle_row)
-        toggle_layout.setContentsMargins(0, 0, 0, 0)
-        toggle_layout.setSpacing(8)
-
-        self.active_label = QLabel("Active")
-        self.active_label.setObjectName("activeLabel")
-        toggle_layout.addWidget(self.active_label)
-
-        self.active_toggle = ToggleSwitch()
-        self.active_toggle.toggled.connect(self._toggle_active)
-        toggle_layout.addWidget(self.active_toggle)
-
-        header_layout.addWidget(toggle_row)
-
-        top_part.addWidget(header)
-
-        # Stats row: mana curve, color balance, mana production
-        self._stats_row = DeckStatsRow()
-        self._stats_row.setContentsMargins(40, 0, 40, 24)
-        self._elo_block = DeckEloBlock()  # Game Tracker Elo, first in the stats row
+        # Game Tracker Elo — in a box hidden with it (no games), so its
+        # margins don't leave a gap
+        self._elo_block = DeckEloBlock()
         self._elo_block.clicked.connect(self.tracker_deck_clicked.emit)
-        self._stats_row.insert_first(self._elo_block)
-        top_part.addWidget(self._stats_row)
+        self._elo_box = QWidget()
+        elo_row = QHBoxLayout(self._elo_box)
+        elo_row.setContentsMargins(40, 16, 40, 0)
+        elo_row.addWidget(self._elo_block)
+        elo_row.addStretch()
+        top_part.addWidget(self._elo_box)
 
         # Scrollable card sections
-        scroll = QScrollArea()
+        scroll = self._scroll = QScrollArea()
         scroll.setObjectName("decksScroll")
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
 
         self._sections_container = QWidget()
         self._sections_layout = QVBoxLayout(self._sections_container)
-        self._sections_layout.setContentsMargins(40, 0, 40, 40)
+        self._sections_layout.setContentsMargins(40, 16, 40, 40)
         self._sections_layout.setSpacing(24)
         self._sections_layout.setAlignment(Qt.AlignTop)
 
         scroll.setWidget(self._sections_container)
+        bar = scroll.verticalScrollBar()
+        bar.rangeChanged.connect(self._follow)  # the sections grew: keep _scroll_to's section on top
+        bar.actionTriggered.connect(self._stop_following)  # you scrolled (wheel, drag, keys)
         self._page = StickyHeaderPage(top, scroll)
-        outer.addWidget(self._page, 1)
+
+        # Middle: the hovered card, large, on the left | the page
+        middle = QHBoxLayout()
+        middle.setContentsMargins(0, 0, 0, 0)
+        middle.setSpacing(0)
+        self._preview = CardPreview()
+        # under the card: color balance, mana production, mana curve
+        self._stats_row = self._preview.add_below(DeckStatsRow(show_average=True, vertical=True))
+        # a curve bar: its cards; mana production: the deck's mana sources, on top
+        self._stats_row.mana_value_clicked.connect(self._show_mana_value)
+        self._stats_row.mana_production_clicked.connect(self._show_mana_sources)
+        middle.addWidget(self._preview)
+        middle.addWidget(self._page, 1)
+        outer.addLayout(middle, 1)
+
+        # Bottom bar: the deck's value | its card types. Always on screen,
+        # below the scrolling page.
+        bottom = BottomBar()
+        self.value_label = bottom.add_left(QLabel())
+        self.value_label.setObjectName("deckDetailValue")
+        self._type_summary = bottom.add(QLabel())
+        self._type_summary.setObjectName("settingsLabel")
+        outer.addWidget(bottom)
 
     def show_deck(self, deck):
         """Swaps the screen to show `deck`: updates the header/toggle and
@@ -157,21 +152,29 @@ class DeckDetailScreen(QWidget):
         self._search.clear()
         self._search_predicate = None
         self._page.verticalScrollBar().setValue(0)  # a new deck starts at the top (header showing)
-        self.title_label.setText(deck.name)
         self.value_label.setText(euro(deck.value))
-        self._avg_mv_label.setText(average_text(deck.cards))
         commander_names = {c.name for c in deck.commanders}
         self._stats_row.set_cards(deck.cards, deck_stats.commander_identity(deck.cards, commander_names))
         tracker_stats = self._elo_block.show_deck(self.app, deck)
+        self._elo_box.setVisible(tracker_stats is not None)
         # the title: "Deck name  1522 Elo" (just the name without recorded games)
         if tracker_stats is None:
-            self.title_label.setText(html.escape(deck.name))
+            self._top_bar.set_title(html.escape(deck.name))
         else:
-            self.title_label.setText(
+            self._top_bar.set_title(
                 f"{html.escape(deck.name)}&nbsp;&nbsp;"
                 f"<span style='color:{elo_color(tracker_stats.elo)}'>{tracker_stats.elo:.0f}</span>"
-                f"<span style='color:#888888; font-size:14px; font-weight:normal'> Elo</span>")
+                f"<span style='color:{theme.MUTED}; font-size:14px; font-weight:normal'> Elo</span>")
         self._display_cards = deck_languages.cards_by_language(self.deck)
+        # the preview starts on the commander (else the first card), until a card is hovered
+        first = next((c for c in self._display_cards if as_copies(c).name in commander_names),
+                     self._display_cards[0] if self._display_cards else None)
+        if first is not None:
+            self._preview.show_card(first)
+        # the whole deck's card types, as its sections count them (not the search's)
+        counts = type_counts(self._display_cards, commander_names)
+        self._type_summary.setText("  ·  ".join(f"{name} {n}" for name, n in counts.items())
+                                   + f"  ·  {plural(sum(counts.values()), 'card')}")
         self._refresh_language_warning()
         self._refresh_active_button()
         self.rebuild_sections()
@@ -244,6 +247,53 @@ class DeckDetailScreen(QWidget):
         self.deck.set_active(is_active)
         self.active_label.setText("Active" if is_active else "Archived")
 
+    def _on_group_by_changed(self, group_by: str):
+        """The Sort menu: split the cards by type / mana value / color / tag / mana sources."""
+        self._group_by = group_by
+        if self.deck:
+            self.rebuild_sections()
+
+    def _set_group_by(self, group_by: str):
+        """Switches the grouping from elsewhere (a chart click), Sort menu included."""
+        if group_by != self._group_by:
+            set_sort_mode(self._sort_btn, group_by)
+            self._on_group_by_changed(group_by)
+
+    def _show_mana_value(self, value: int):
+        """A mana curve bar was clicked: the cards grouped by mana value,
+        scrolled to that bar's (the last bar: the first at or above it)."""
+        self._set_group_by("mana_value")
+        last = value == deck_stats.CURVE_MAX
+        for name in self._sections:
+            if name.startswith("Mana value "):
+                mv = int(float(name.split()[-1]))  # as the curve counts it
+                if mv == value or (last and mv >= value):
+                    self._scroll_to(name)
+                    return
+
+    def _show_mana_sources(self):
+        """Mana production was clicked: the Ramp and Land sections on top."""
+        self._set_group_by("mana_sources")
+        self._scroll_to(next((n for n in ("Ramp", "Land") if n in self._sections), None))
+
+    def _scroll_to(self, name):
+        """Scrolls the section called `name` to the top. Just rebuilt, the
+        sections still grow for a moment as their tiles settle into rows,
+        so it's kept there whenever the page's height changes (_follow) —
+        until you scroll yourself, or after FOLLOW_MS."""
+        self._scroll_target = self._sections.get(name)
+        if self._scroll_target is not None:
+            self._page.verticalScrollBar().setValue(self._page.verticalScrollBar().maximum())  # top part out of the way
+            self._follow()
+            QTimer.singleShot(FOLLOW_MS, self._stop_following)
+
+    def _follow(self, *_):
+        if self._scroll_target is not None:
+            self._scroll.verticalScrollBar().setValue(self._scroll_target.y())
+
+    def _stop_following(self, *_):
+        self._scroll_target = None
+
     def _on_search_changed(self, predicate):
         """Slot for SearchBox.search_changed: re-filters the deck's cards
         (None shows them all)."""
@@ -260,16 +310,19 @@ class DeckDetailScreen(QWidget):
             cards = [c for c in cards if self._search_predicate(c)]
             self._search.set_result_text(search_results(len(cards), sum(c.quantity for c in cards)))
         commander_names = {c.name for c in self.deck.commanders}
-        rebuild_card_sections(
+        self._sections = rebuild_card_sections(  # {section name: widget}, for _scroll_to
             self._sections_layout,
             cards,
             commander_names,
             caption_fn=quantity_caption,
             on_click=self.card_clicked.emit,
+            on_hover=self._preview.show_card,
+            group_by=self._group_by,
         )
         # Tokens the deck makes (Moxfield decks), below the cards — hidden
         # while searching, since the search is over the deck's cards
         tokens = [token_printings.apply(t) for t in self.deck.tokens]  # your default printings
         if tokens and self._search_predicate is None:
             self._sections_layout.addWidget(build_card_section(
-                "Tokens", len(tokens), tokens, lambda t: as_copies(t).name, self.card_clicked.emit))
+                "Tokens", len(tokens), tokens, lambda t: as_copies(t).name, self.card_clicked.emit,
+                on_hover=self._preview.show_card))

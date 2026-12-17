@@ -94,7 +94,10 @@ class FlowLayout(QLayout):
         within (only its width and top-left matter). test_only: if True,
         computes the resulting height without actually moving any items
         (used by heightForWidth); if False, calls setGeometry on each
-        item. Returns the total height used."""
+        item. Returns the total height used (margins included)."""
+        m = self.contentsMargins()
+        outer_top = rect.y()
+        rect = rect.adjusted(m.left(), m.top(), -m.right(), -m.bottom())
         x = rect.x()
         y = rect.y()
         line_height = 0
@@ -114,4 +117,4 @@ class FlowLayout(QLayout):
             x = next_x
             line_height = max(line_height, item.sizeHint().height())
 
-        return y + line_height - rect.y()
+        return y + line_height - outer_top + m.bottom()

@@ -1,15 +1,19 @@
 """AvailabilityScreen: paste a Moxfield deck URL, fetch it, and cross-
 reference every card against the collection/other decks (via the root
 availability.py module) — showing what's free to use, tied up elsewhere,
-or not owned, with colored tiles, a status legend that doubles as a
+or not owned, with saved decks as commander cards, a results page with a hover
+preview of each card's availability, colored tiles, a status legend that doubles as a
 filter, a price sort, and an Export button (ui.components.export_modal).
 """
 
+import html
+
 from PySide6.QtCore import Qt, QSize, Signal
-from PySide6.QtGui import QColor
+from PySide6.QtCore import QRectF
+from PySide6.QtGui import QColor, QPainter, QPainterPath
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton,
-    QScrollArea, QToolButton, QMessageBox,
+    QScrollArea, QToolButton, QMessageBox, QFrame, QStackedWidget,
 )
 
 from logic import availability
@@ -18,13 +22,17 @@ from app import MTGApp
 from models import saved_availability_decks
 from core.paths import ASSETS_DIR
 from core.text_format import euro
-from ui.components.section_card import back_button
+from ui.components.page_bar import BottomBar, TopBar
+from ui.components.card_preview import CardPreview
 from ui.background import run_in_background
 from ui.components.card_section import rebuild_card_sections, quantity_caption
 from ui.components.clickable_label import ClickableLabel
-from ui.components.sort_button import build_sort_button
+from ui.components.dropdown_button import build_sort_button
 from ui.icon_utils import tinted_icon, tinted_pixmap
 from ui.layout_utils import clear_layout
+from ui.flow_layout import FlowLayout
+from ui.components.image_tile import picture_tile
+from models.deck import Deck
 from ui import theme
 
 ICON_SIZE = QSize(16, 16)
@@ -49,7 +57,7 @@ SORT_LABELS = {
     SORT_PRICE_ASC: "Price low-high",
     SORT_NAME: "Name",
 }
-INACTIVE_COLOR = QColor("#444444")
+INACTIVE_COLOR = QColor(theme.INACTIVE)  # a switched-off filter chip's swatch
 
 
 class _LegendChip(QWidget):
@@ -103,26 +111,58 @@ class _LegendChip(QWidget):
         self._label.setStyleSheet(f"color: {text_color};")
 
 
-def _count_box(count: int, color: QColor) -> QLabel:
-    """A small colored badge showing a status count (free/used/unowned),
-    for the saved-deck row summary."""
-    box = QLabel(str(count))
-    box.setAlignment(Qt.AlignCenter)
-    box.setFixedWidth(36)
-    box.setStyleSheet(
-        f"background-color: {color.name()}; color: #1a1a1a; border-radius: 4px;"
-        f"font-weight: 600; padding: 3px 0;"
-    )
-    return box
+SAVED_SPACING = 14
+SAVED_CARD_W = 440              # a saved deck's card
+SAVED_ART_W, SAVED_ART_H = 110, 154  # its commander, on the left
+STATUS_BAR_H = 6
 
 
-class _SavedDeckRow(QWidget):
-    """A saved deck, rendered as a full-width row (matching the URL bar)
-    with its name, free/used/unowned count badges, and missing-cost
-    price. Click the row (outside the buttons) to load & re-check that
-    deck; Reload re-runs the price/availability check against the
-    current collection without re-fetching the deck itself; Delete asks
-    for confirmation before forgetting it."""
+class _StatusBar(QWidget):
+    """A thin bar split into the free / used / not owned shares of a deck,
+    in their status colors."""
+
+    def __init__(self, counts: list):
+        """counts: [(count, QColor)], in drawing order."""
+        super().__init__()
+        self._counts = counts
+        self.setFixedHeight(STATUS_BAR_H)
+
+    def paintEvent(self, event):
+        total = sum(n for n, _ in self._counts)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(Qt.NoPen)
+        rect = QRectF(self.rect())
+        clip = QPainterPath()
+        clip.addRoundedRect(rect, STATUS_BAR_H / 2, STATUS_BAR_H / 2)
+        painter.setClipPath(clip)
+        painter.fillRect(rect, QColor(theme.BORDER))
+        x = rect.left()
+        for n, color in self._counts:
+            if total and n:
+                w = rect.width() * n / total
+                painter.fillRect(QRectF(x, rect.top(), w, rect.height()), color)
+                x += w
+
+
+def _icon_button(icon_file: str, color: str, tooltip: str) -> QToolButton:
+    """A small borderless icon button (QToolButton#cardIconButton)."""
+    btn = QToolButton()
+    btn.setObjectName("cardIconButton")
+    btn.setIcon(tinted_icon(ASSETS_DIR / icon_file, color, size=16))
+    btn.setIconSize(ICON_SIZE)
+    btn.setToolTip(tooltip)
+    btn.setCursor(Qt.PointingHandCursor)
+    return btn
+
+
+class _SavedDeckCard(QFrame):
+    """A saved deck as a card: its commander's picture, its name, what the
+    missing cards cost, a free / used / not owned bar with the counts, and
+    reload / remove buttons — all from the deck's last check. Click the
+    card (outside the buttons) to load & re-check that deck; reload re-runs
+    the check against the current collection without re-fetching the deck
+    itself; remove asks for confirmation before forgetting it."""
 
     load_requested = Signal(str)  # deck_id
     reload_requested = Signal(str)  # deck_id
@@ -134,61 +174,65 @@ class _SavedDeckRow(QWidget):
         super().__init__(parent)
         self._deck_id = entry["deck_id"]
         self._name = entry["name"]
-        self.setObjectName("savedDeckRow")
-        self.setStyleSheet(
-            "#savedDeckRow { background-color: #2c2c2c; border-radius: 8px; }"
-            "#savedDeckRow:hover { background-color: #363636; }"
-        )
+        self.setObjectName("savedDeckCard")
+        self.setFixedWidth(SAVED_CARD_W)
         self.setCursor(Qt.PointingHandCursor)
-
+        self.setToolTip("Open this deck's check")
         summary = entry.get("summary") or {}
 
-        # Zero left/right margins: the outer saved_layout already applies
-        # the screen's standard 40px margin, so the name text and the
-        # Delete button line up exactly with the header/URL bar/Check
-        # button above rather than sitting inset from them.
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 8, 0, 8)
-        layout.setSpacing(10)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(12, 12, 12, 12)
+        row.setSpacing(14)
+        art = self._commander_art()
+        if art is not None:
+            row.addWidget(picture_tile(*art, payload=self._deck_id, width=SAVED_ART_W,
+                                       height=SAVED_ART_H, hover=False), 0, Qt.AlignTop)  # the card highlights
+            # (the picture's own click: load the deck too)
+            row.itemAt(0).widget().clicked.connect(lambda _id: self.load_requested.emit(self._deck_id))
 
-        name_label = QLabel(entry["name"])
-        name_label.setStyleSheet("color: #e8e8e8; font-weight: 500;")
-        layout.addWidget(name_label, 1)
+        info = QVBoxLayout()
+        info.setSpacing(4)
+        info.addStretch()  # name + cost centered in the room above the bar
+        name = QLabel(entry["name"])
+        name.setObjectName("savedDeckName")
+        name.setWordWrap(True)
+        info.addWidget(name)
+        cost = QLabel(f"Missing cards ≈ {euro(summary.get('missing_cost', 0))}")
+        cost.setObjectName("settingsDescription")
+        info.addWidget(cost)
+        info.addStretch()
 
-        price_label = QLabel(f"Missing cards ≈ {euro(summary.get('missing_cost', 0))}")
-        price_label.setStyleSheet("color: #bbbbbb;")
-        layout.addWidget(price_label)
+        counts = [(summary.get(key, 0), STATUS_COLORS[status]) for key, status in
+                  (("free", availability.FREE), ("used", availability.USED), ("unowned", availability.UNOWNED))]
+        info.addWidget(_StatusBar(counts))
+        legend = QLabel("&nbsp;&nbsp;&nbsp;".join(
+            f"<span style='color:{color.name()}'>●</span> {n} {STATUS_LABELS[status].lower()}"
+            for (n, color), status in zip(counts, (availability.FREE, availability.USED, availability.UNOWNED))))
+        legend.setObjectName("settingsDescription")
+        legend.setTextFormat(Qt.RichText)
+        info.addWidget(legend)
 
-        layout.addWidget(_count_box(summary.get("free", 0), STATUS_COLORS[availability.FREE]))
-        layout.addWidget(_count_box(summary.get("used", 0), STATUS_COLORS[availability.USED]))
-        layout.addWidget(_count_box(summary.get("unowned", 0), STATUS_COLORS[availability.UNOWNED]))
-
-        self._reload_btn = QPushButton()
-        self._reload_btn.setIcon(tinted_icon(ASSETS_DIR / "reload.png", "#cccccc", size=16))
-        self._reload_btn.setIconSize(ICON_SIZE)
-        self._reload_btn.setToolTip("Refresh price/availability against your current collection")
-        self._reload_btn.setCursor(Qt.PointingHandCursor)
-        self._reload_btn.setFixedSize(32, 32)
-        self._reload_btn.setStyleSheet(
-            "QPushButton { background-color: #4a4a4a; }"
-            "QPushButton:hover { background-color: #5a5a5a; }"
-            "QPushButton:disabled { background-color: #3a3a3a; }"
-        )
+        buttons = QHBoxLayout()
+        buttons.setSpacing(2)
+        buttons.addStretch()
+        self._reload_btn = _icon_button("reload.png", theme.MUTED,
+                                        "Refresh against your current collection (doesn't re-fetch the deck)")
         self._reload_btn.clicked.connect(self._on_reload_clicked)
-        layout.addWidget(self._reload_btn)
-
-        delete_btn = QPushButton()
-        delete_btn.setIcon(tinted_icon(ASSETS_DIR / "trash-bin.png", "#e8a0a0", size=16))
-        delete_btn.setIconSize(ICON_SIZE)
-        delete_btn.setToolTip("Remove this saved deck")
-        delete_btn.setCursor(Qt.PointingHandCursor)
-        delete_btn.setFixedSize(32, 32)
-        delete_btn.setStyleSheet(
-            "QPushButton { background-color: #4a2323; }"
-            "QPushButton:hover { background-color: #6b2f2f; }"
-        )
+        buttons.addWidget(self._reload_btn)
+        delete_btn = _icon_button("trash-bin.png", theme.LOSS, "Remove this saved deck")
         delete_btn.clicked.connect(self._on_delete_clicked)
-        layout.addWidget(delete_btn)
+        buttons.addWidget(delete_btn)
+        info.addLayout(buttons)
+        row.addLayout(info, 1)
+        self.setMinimumHeight(SAVED_ART_H + 24)
+
+    def _commander_art(self) -> tuple | None:
+        """(url, cache name) of the deck's commander, from its cached copy
+        (saved decks were checked, so it's cached — no Moxfield request);
+        None if it isn't cached (e.g. after clearing the cache)."""
+        deck = Deck(self._deck_id, "")
+        deck.load()  # cache only
+        return deck.commander_art()
 
     def _on_reload_clicked(self):
         """Slot for the reload button: asks the screen to re-run the
@@ -198,7 +242,7 @@ class _SavedDeckRow(QWidget):
         self.reload_requested.emit(self._deck_id)
 
     def _on_delete_clicked(self):
-        """Slot for the Delete button: confirms before forgetting this
+        """Slot for the remove button: confirms before forgetting this
         saved deck."""
         answer = QMessageBox.question(
             self,
@@ -210,12 +254,12 @@ class _SavedDeckRow(QWidget):
         if answer == QMessageBox.Yes:
             self.remove_requested.emit(self._deck_id)
 
-    def mousePressEvent(self, event):
-        """Clicking anywhere on the row outside its buttons loads that
+    def mouseReleaseEvent(self, event):
+        """Clicking anywhere on the card outside its buttons loads that
         deck (buttons consume their own clicks and never reach here)."""
-        if event.button() == Qt.LeftButton:
+        if event.button() == Qt.LeftButton and self.rect().contains(event.position().toPoint()):
             self.load_requested.emit(self._deck_id)
-        super().mousePressEvent(event)
+        super().mouseReleaseEvent(event)
 
 
 class AvailabilityScreen(QWidget):
@@ -244,123 +288,120 @@ class AvailabilityScreen(QWidget):
         self._active_statuses = {availability.FREE, availability.USED, availability.UNOWNED}
         self._sort_mode = SORT_NAME
 
-        outer = QVBoxLayout(self)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        self._pages = QStackedWidget()  # the check screen | a deck's results
+        root.addWidget(self._pages)
+
+        # ------------------------------------------------ the check screen
+        start = QWidget()
+        outer = QVBoxLayout(start)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
 
         title_area = QWidget()
         title_layout = QVBoxLayout(title_area)
         title_layout.setContentsMargins(40, 30, 40, 10)
-        title_layout.setSpacing(2)
-
-        # Back: only while a deck's results are showing — clears back to
-        # the blank check screen (and the saved-decks list)
-        self._viewing = False
-        self._back_btn = back_button(self._on_new_check_clicked)
-        self._back_btn.hide()
-        title_layout.addWidget(self._back_btn, 0, Qt.AlignLeft)
-
-        # Title row: the title, and — while viewing a deck's results — the
-        # Save bookmark and Export at the top right, like other screens'
-        # header buttons
-        header_row = QHBoxLayout()
-        header_row.setSpacing(12)
         header = QLabel("Availability Checker")
         header.setObjectName("screenTitle")
-        header_row.addWidget(header)
-        header_row.addStretch()
-        title_layout.addLayout(header_row)
-
+        title_layout.addWidget(header)
         outer.addWidget(title_area)
 
-        # Row 1: URL input, Check, Sort
+        # URL input + Check
         input_row = QWidget()
         input_layout = QHBoxLayout(input_row)
         input_layout.setContentsMargins(40, 0, 40, 16)
         input_layout.setSpacing(12)
-
         self._url_input = QLineEdit()
         self._url_input.setObjectName("searchInput")
         self._url_input.setPlaceholderText("Paste a Moxfield deck URL…")
         self._url_input.returnPressed.connect(self._on_check_clicked)
         input_layout.addWidget(self._url_input, 1)
-
         self._check_btn = QPushButton("Check")
-        self._check_btn.clicked.connect(self._on_check_clicked)
+        self._check_btn.clicked.connect(lambda: self._on_check_clicked())
         input_layout.addWidget(self._check_btn)
-
-        # Only appears while viewing a deck's results — a bare bookmark
-        # icon (title row, top right). Swaps to the filled "checked" icon
-        # once the current deck is saved.
-        self._save_btn = ClickableLabel()  # a bare bookmark icon, not a bordered button
-        self._save_btn.setPixmap(tinted_pixmap(ASSETS_DIR / "bookmark-unchecked.png", theme.ACCENT, size=20))
-        self._save_btn.setToolTip("Save this deck to the list below the URL box")
-        self._save_btn.clicked.connect(self._on_save_clicked)
-        self._save_btn.hide()
-        header_row.addWidget(self._save_btn, 0, Qt.AlignVCenter)
-
-        # Only appears once there are results to export — see _on_check_finished
-        self._export_btn = QPushButton("Export")
-        self._export_btn.clicked.connect(self._on_export_clicked)
-        self._export_btn.hide()
-        header_row.addWidget(self._export_btn, 0, Qt.AlignVCenter)
-
         outer.addWidget(input_row)
 
-        # Saved-deck rows, full-width to match the URL bar — only shown on
-        # the blank check screen (i.e. no deck currently being displayed).
-        # Each row summarizes that deck's last check: free/used/unowned
-        # counts and missing-cards cost.
-        self._saved_row = QWidget()
-        self._saved_layout = QVBoxLayout(self._saved_row)
-        self._saved_layout.setContentsMargins(40, 0, 40, 16)
-        self._saved_layout.setSpacing(8)
-        outer.addWidget(self._saved_row)
-        self._refresh_saved_row()
-
-        # Row 2: status/summary text (left) + legend chips, which double as
-        # status filters (right)
-        status_row = QWidget()
-        status_layout = QHBoxLayout(status_row)
-        status_layout.setContentsMargins(40, 0, 40, 16)
-        status_layout.setSpacing(12)
-
+        # "Checking…" / errors
         self._status_label = QLabel()
         self._status_label.setObjectName("resultCount")
         self._status_label.setWordWrap(True)
-        status_layout.addWidget(self._status_label, 1)
+        self._status_label.setContentsMargins(40, 0, 40, 8)
+        outer.addWidget(self._status_label)
 
+        # Saved decks as cards (_SavedDeckCard), wrapping left to right —
+        # each summarizes that deck's last check
+        self._saved_row = QWidget()
+        self._saved_layout = FlowLayout(self._saved_row, spacing=SAVED_SPACING)
+        self._saved_layout.setContentsMargins(40, 8, 40, 16)
+        outer.addWidget(self._saved_row)
+        outer.addStretch()
+        self._pages.addWidget(start)
+
+        # ------------------------------------------- a deck's results page
+        results = QWidget()
+        page = QVBoxLayout(results)
+        page.setContentsMargins(0, 0, 0, 0)
+        page.setSpacing(0)
+
+        # Top bar: ← Back, the deck's name | the status filter (legend
+        # chips), Sort, the Save bookmark, Export
+        self._top_bar = TopBar(on_back=self._on_new_check_clicked)
         self._legend_chips = {}
         for status in (availability.FREE, availability.USED, availability.UNOWNED):
             chip = _LegendChip(status, STATUS_COLORS[status], STATUS_LABELS[status])
+            chip.setToolTip(f"Show / hide the {STATUS_LABELS[status].lower()} cards")
             chip.toggled.connect(self._on_legend_toggled)
-            status_layout.addWidget(chip)
+            self._top_bar.add(chip)
             self._legend_chips[status] = chip
+        self._sort_btn = self._top_bar.add(self._build_sort_button())
+        self._save_btn = ClickableLabel()  # a bare bookmark icon; filled once saved (_refresh_save_icon)
+        self._save_btn.clicked.connect(self._on_save_clicked)
+        self._top_bar.add(self._save_btn)
+        self._export_btn = self._top_bar.add(QPushButton("Export"))
+        self._export_btn.clicked.connect(self._on_export_clicked)
+        page.addWidget(self._top_bar)
 
-        self._sort_btn = self._build_sort_button()
-        self._sort_btn.hide()
-        status_layout.addWidget(self._sort_btn)
+        # Middle: the hovered card, large, with how it stands against your
+        # collection | the cards, in sections by type
+        middle = QHBoxLayout()
+        middle.setContentsMargins(0, 0, 0, 0)
+        middle.setSpacing(0)
+        self._preview = CardPreview()
+        self._card_info = self._preview.add_below(QLabel())
+        self._card_info.setObjectName("settingsLabel")
+        self._card_info.setTextFormat(Qt.RichText)
+        self._card_info.setWordWrap(True)
+        middle.addWidget(self._preview)
 
-        outer.addWidget(status_row)
-
-        # Scrollable, sectioned card grid (grouped by type, like deck detail)
-        scroll = QScrollArea()
+        scroll = self._scroll = QScrollArea()
         scroll.setObjectName("decksScroll")
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-
         self._sections_container = QWidget()
         self._sections_layout = QVBoxLayout(self._sections_container)
-        self._sections_layout.setContentsMargins(40, 0, 40, 40)
+        self._sections_layout.setContentsMargins(40, 16, 40, 40)
         self._sections_layout.setSpacing(24)
         self._sections_layout.setAlignment(Qt.AlignTop)
-
         scroll.setWidget(self._sections_container)
-        outer.addWidget(scroll, 1)
+        middle.addWidget(scroll, 1)
+        page.addLayout(middle, 1)
+
+        # Bottom bar: what the missing cards cost | free / used / not owned
+        bottom = BottomBar()
+        self._cost_label = bottom.add_left(QLabel())
+        self._cost_label.setObjectName("deckDetailValue")
+        self._counts_label = bottom.add(QLabel())
+        self._counts_label.setObjectName("settingsLabel")
+        self._counts_label.setTextFormat(Qt.RichText)
+        page.addWidget(bottom)
+        self._pages.addWidget(results)
+
+        self._refresh_saved_row()
 
     def _build_sort_button(self) -> QToolButton:
         """Builds the "Sort" dropdown button (price-high-low/price-low-
-        high/name — see ui.components.sort_button). Returns the button."""
+        high/name — see ui.components.dropdown_button). Returns the button."""
         return build_sort_button(SORT_LABELS, self._sort_mode, self._on_sort_changed)
 
     def _on_sort_changed(self, mode: str):
@@ -383,16 +424,16 @@ class AvailabilityScreen(QWidget):
         if self._last_results is not None:
             self._apply_filter()
 
-    def _on_check_clicked(self):
+    def _on_check_clicked(self, refetch: bool = True):
         """Slot for the Check button (and Enter in the URL box): parses
         the URL, validates login state, then runs the fetch+check in the
-        background."""
+        background. refetch=False (a saved deck) uses its cached copy."""
         url = self._url_input.text().strip()
         deck_id = moxfield.extract_deck_id(url)
         if not deck_id:
             self._status_label.setText("That doesn't look like a Moxfield deck URL.")
             return
-        if not self.app.is_logged_in:
+        if refetch and not self.app.is_logged_in:
             self._status_label.setText("Log in first via the sidebar avatar.")
             return
 
@@ -401,16 +442,17 @@ class AvailabilityScreen(QWidget):
         self._check_btn.setEnabled(False)
         self._status_label.setText("Checking…")
         run_in_background(
-            lambda: self._fetch_and_check(deck_id),
+            lambda: self._fetch_and_check(deck_id, refetch),
             self._bg_tasks,
             on_finished=self._on_check_finished,
             on_failed=self._on_check_failed,
         )
 
-    def _fetch_and_check(self, deck_id: str):
-        """Background-task body: fetches the deck fresh and checks it.
+    def _fetch_and_check(self, deck_id: str, refetch: bool = True):
+        """Background-task body: fetches the deck (fresh, or its cached copy
+        when refetch is False) and checks it.
         Returns (deck_name, commander_names, results) for _on_check_finished."""
-        deck, results = availability.check_deck(self.app, deck_id)
+        deck, results = availability.check_deck(self.app, deck_id, refetch=refetch)
         return deck.name, {c.name for c in deck.commanders}, results
 
     def _on_check_finished(self, result):
@@ -420,23 +462,15 @@ class AvailabilityScreen(QWidget):
         _fetch_and_check."""
         self._check_btn.setEnabled(True)
         self._last_deck_name, self._last_commander_names, self._last_results = result
+        self._status_label.clear()  # ("Checking…")
         self._set_viewing_deck(True)
         self._apply_filter()
         self._refresh_saved_row()
 
     def _set_viewing_deck(self, is_viewing: bool):
-        """Toggles the row between the two states: blank check screen
-        (URL box + Check button, saved-deck rows below) and viewing a
-        checked deck's results (Back button + Sort/Export/Save, no URL
-        box). The Save bookmark stays visible either way, swapping
-        between its unchecked/checked icon — see _refresh_save_icon."""
-        self._viewing = is_viewing
-        self._back_btn.setVisible(is_viewing)
-        self._url_input.setVisible(not is_viewing)
-        self._check_btn.setVisible(not is_viewing)
-        self._sort_btn.setVisible(is_viewing)
-        self._export_btn.setVisible(is_viewing)
-        self._save_btn.setVisible(is_viewing)
+        """Shows the check screen (URL box, saved decks) or the checked
+        deck's results page."""
+        self._pages.setCurrentIndex(1 if is_viewing else 0)
         self._refresh_save_icon()
 
     def _refresh_save_icon(self):
@@ -444,7 +478,7 @@ class AvailabilityScreen(QWidget):
         and checked (already saved) icon for the currently-viewed deck."""
         already_saved = self._last_deck_id is not None and saved_availability_decks.is_saved(self._last_deck_id)
         icon_name = "bookmark-checked.png" if already_saved else "bookmark-unchecked.png"
-        self._save_btn.setPixmap(tinted_pixmap(ASSETS_DIR / icon_name, theme.ACCENT, size=20))
+        self._save_btn.setPixmap(tinted_pixmap(ASSETS_DIR / icon_name, theme.PRIMARY, size=20))
         self._save_btn.setToolTip("Saved — click to remove" if already_saved else "Save this deck")
 
     def _on_check_failed(self, message: str):
@@ -489,7 +523,7 @@ class AvailabilityScreen(QWidget):
 
         saved = saved_availability_decks.get_saved()
         for entry in saved:
-            row = _SavedDeckRow(entry)
+            row = _SavedDeckCard(entry)
             row.load_requested.connect(self._on_saved_row_load)
             row.reload_requested.connect(self._on_saved_row_reload)
             row.remove_requested.connect(self._on_saved_row_remove)
@@ -499,12 +533,18 @@ class AvailabilityScreen(QWidget):
 
     def _on_saved_row_load(self, deck_id: str):
         """Slot for a saved row's click: puts its URL back in the input
-        box and re-runs the check."""
+        box and checks the deck's cached copy (no Moxfield fetch unless
+        the cache was cleared)."""
         for entry in saved_availability_decks.get_saved():
             if entry["deck_id"] == deck_id:
                 self._url_input.setText(entry["url"])
                 break
-        self._on_check_clicked()
+        self._on_check_clicked(refetch=False)
+
+    def refresh_saved(self):
+        """Re-reads the saved decks from disk (e.g. after they were cleared
+        in Settings)."""
+        self._refresh_saved_row()
 
     def _on_saved_row_remove(self, deck_id: str):
         """Slot for a saved row's Delete button (after confirmation):
@@ -586,10 +626,18 @@ class AvailabilityScreen(QWidget):
         # after filtering — "how much would it cost to finish this deck"
         # shouldn't change just because you hid the free cards.
         stats = availability.summarize(self._last_results or [])
-        self._status_label.setText(
-            f"{deck_name} — {stats['free']} free · {stats['used']} used elsewhere · "
-            f"{stats['unowned']} not owned  ·  missing cards cost ≈ {euro(stats['missing_cost'])}"
-        )
+        self._top_bar.set_title(html.escape(deck_name or ""))
+        self._cost_label.setText(f"{euro(stats['missing_cost'])} "
+                                 f"<span style='color:{theme.MUTED}; font-size:13px; font-weight:normal'>"
+                                 f"to buy the missing cards</span>")
+        self._counts_label.setText("&nbsp;&nbsp;&nbsp;".join(
+            f"<span style='color:{STATUS_COLORS[status].name()}'>●</span> {stats[key]} {STATUS_LABELS[status].lower()}"
+            for key, status in (("free", availability.FREE), ("used", availability.USED),
+                                ("unowned", availability.UNOWNED))))
+        # the preview starts on the commander (else the first card), until a card is hovered
+        first = next((r for r in results if r.name in commander_names), results[0] if results else None)
+        if first is not None:
+            self._show_card(first)
 
         rebuild_card_sections(
             self._sections_layout,
@@ -599,7 +647,24 @@ class AvailabilityScreen(QWidget):
             on_click=self.card_clicked.emit,
             color_fn=lambda card: STATUS_COLORS[card.status],
             sort_fn=self._sorted_cards,
+            on_hover=self._show_card,
         )
+
+    def _show_card(self, card):
+        """The preview: `card` (a CheckedCard), large, and under it how it
+        stands — owned / used by your other decks / missing and what
+        buying those costs."""
+        self._preview.show_card(card)
+        color = STATUS_COLORS[card.status].name()
+        lines = [f"<b>{html.escape(card.name)}</b>",
+                 f"<span style='color:{color}'>● {STATUS_LABELS[card.status]}</span>",
+                 f"<span style='color:{theme.MUTED}'>Needs {card.quantity} · you own {card.owned}"
+                 + (f" · {card.used} in other decks" if card.used else "") + "</span>"]
+        if card.missing:
+            lines.append(f"<span style='color:{theme.MUTED}'>Missing {card.missing} ≈ {euro(card.missing_cost)}"
+                         + (f" (cheapest: {html.escape(card.cheapest_set.upper())})" if card.cheapest_set else "")
+                         + "</span>")
+        self._card_info.setText("<br>".join(lines))
 
     @staticmethod
     def _caption_with_cost(card: dict) -> str:
@@ -619,3 +684,4 @@ class AvailabilityScreen(QWidget):
         if self._sort_mode == SORT_PRICE_ASC:
             return sorted(cards, key=lambda c: c.missing_cost)
         return sorted(cards, key=lambda c: c.name.lower())
+

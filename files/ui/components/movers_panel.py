@@ -14,7 +14,7 @@ from PySide6.QtWidgets import QBoxLayout, QComboBox, QHBoxLayout, QLabel, QVBoxL
 
 from models import price_history
 from models.price_history import PERCENT_MIN_EUR, PERIODS
-from core.text_format import euro
+from core.text_format import day, euro, percent
 from ui.components.image_tile import ImageTile
 from ui import theme
 
@@ -31,7 +31,7 @@ _session_period = "last"  # the period picked this session (the screen is rebuil
 def _change_text(old: float, new: float) -> str:
     diff = new - old
     sign = "+" if diff >= 0 else "−"
-    pct = f" ({sign}{abs(diff) / old * 100:.0f}%)" if old else ""
+    pct = f" ({sign}{percent(abs(diff) / old * 100)})" if old else ""
     return f"{sign}{euro(abs(diff))}{pct}"
 
 
@@ -60,7 +60,7 @@ class MoversPanel(QWidget):
         header = QHBoxLayout()
         header.setSpacing(10)
         self._title = QLabel("Biggest movers")
-        self._title.setStyleSheet(f"color: {TEXT_MUTED}; background: transparent;")
+        self._title.setObjectName("chartTitle")
         header.addWidget(self._title)
         self._period = QComboBox()
         self._period.setObjectName("sortCombo")
@@ -102,7 +102,7 @@ class MoversPanel(QWidget):
             layout.addWidget(note)
             return
 
-        self._title.setText(f"Biggest movers since {result['previous_day']}")
+        self._title.setText(f"Biggest movers since {day(result['previous_day'])}")
         self._groups = QBoxLayout(QBoxLayout.LeftToRight)
         self._groups.addWidget(self._group("By value", result["by_value"]))
         self._groups.addWidget(self._group(f"By percentage (cards {euro(PERCENT_MIN_EUR, 0)}+)", result["by_percent"]))

@@ -32,6 +32,14 @@ def set_default(uid: str, printing: dict | None):
     cache_io.write_json(paths.TOKEN_PRINTINGS_PATH, data, indent=1)
 
 
+def all_printings(token: DeckToken) -> list:
+    """Every paper printing of the token on Scryfall (Scryfall card
+    objects), found from the printing it's shown with, else the deck's own.
+    Network call: run it in the background."""
+    scryfall_id = token.printing.scryfall_id or deck_printing(token).printing.scryfall_id
+    return scryfall.all_paper_printings(scryfall_id)
+
+
 def deck_printing(token: DeckToken) -> DeckToken:
     """The token as the deck lists it (undoes apply())."""
     deck_token = token.raw.get("_deck_token")
@@ -46,11 +54,23 @@ def apply(token: DeckToken) -> DeckToken:
     chosen = _load().get(token.token_id)
     if not chosen:
         return token
+    return _with(token, chosen["set"], chosen["cn"], chosen["scryfall_id"])
+
+
+def with_printing(token: DeckToken, printing: dict) -> DeckToken:
+    """The token shown with `printing` (a Scryfall card object) — for one
+    use only: nothing is saved, so apply() still gives the default."""
+    return _with(deck_printing(token), printing["set"], printing["collector_number"], printing["id"])
+
+
+def _with(token: DeckToken, set_code: str, cn: str, scryfall_id: str) -> DeckToken:
+    """A copy of the deck's token with another printing's set / cn /
+    scryfall_id / image_url (the deck's version kept under "_deck_token")."""
     return DeckToken({
         **token.raw,
-        "set": chosen["set"],
-        "cn": chosen["cn"],
-        "scryfall_id": chosen["scryfall_id"],
-        "image_url": scryfall.image_url(chosen["scryfall_id"]),
+        "set": set_code,
+        "cn": cn,
+        "scryfall_id": scryfall_id,
+        "image_url": scryfall.image_url(scryfall_id),
         "_deck_token": token.raw,
     })

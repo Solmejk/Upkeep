@@ -57,11 +57,8 @@ On first launch, add Moxfield's user-agent under **Settings → Moxfield access*
 ## Features
 
 ### Home
-- A welcome message and your **Game Tracker summary**:
-  - your Elo, games, wins and win rate;
-  - your best deck, shown with its commander's art.
-- **Commander of the day:** a legendary creature from your collection, a new one each day.
-- **Showcases:** your own collections of favourite cards, such as artist proofs or a set you're completing. Pick one from the dropdown, or choose "+ New showcase…" to make one.
+- A welcome message and your **collection's value** over time, as a chart.
+- **Commander of the day:** a legendary creature from your collection, a new one each day, with the three cards you own that go best with it by **tag synergy** (see Settings → Tag synergy). Each shows the tags that link it to the commander; cards that fit more of the commander's tags rank higher. Tag the commander to see them.
 
 ### Decks
 - All your Moxfield decks, with filters for active decks and Commander decks.
@@ -128,7 +125,11 @@ Track game results for your playgroup.
   - While a sync runs, from any screen, the bottom of the sidebar shows what it's fetching (profile, deck list, collection pages, decks, prices), how far it has got and about how long is left.
 - **Moxfield access:** paste the private user-agent Moxfield issued for Upkeep. It's stored encrypted for your Windows account (it can't be read on another PC or account) or, on macOS, in your Keychain. It's never shown again, logged or uploaded, and can be replaced or removed. Without it Upkeep doesn't contact Moxfield at all.
 - **Import from Moxfield export:** the backup for when Moxfield's API can't be reached. Export your collection on moxfield.com (Collection → Export → CSV) and import the file; quantities, foil, language and condition come from the file, card data and prices from Scryfall.
-- **Cache:** clear the collection, decks, profile or images.
+- **Tagger:** go through your untagged cards one at a time. **All tags** lists every tag, where you can give each a parent tag and a description.
+- **Tag synergy:** measures which of your tags go together in real decks (about 1,750 official precons plus your own Moxfield decks), for Home's commander of the day. The first run downloads Scryfall's card texts and MTGJSON's precons (about 430 MB, refreshed monthly); after that it takes under a minute, with progress in the sidebar.
+- **Updates** (with the version you're running) and **Logs** (open the log folder).
+- **Cache:** pick what to clear: collection, prices, decks, profile, images, set lists, saved decks, the sync log, downloaded updates and tag synergy downloads.
+- **Reset Upkeep:** deletes everything Upkeep keeps (the cache and all your own data) after a warning, then closes, so it starts like the first time.
 - **Search syntax:** the full guide to the search filters.
 - **Custom card images:** use your own front and/or back image for a printing, such as an artist proof or a signed card.
 
@@ -141,8 +142,8 @@ The **downloaded app** keeps everything in `%APPDATA%\Upkeep` (Windows) or `~/Li
 
 | Folder | Contents | Cleared by "Clear cache"? |
 |---|---|---|
-| `cache/` | Moxfield data, card images, Scryfall prices, the sync log | Yes, everything except the sync log, by category |
-| `data/` | Things you made, plus the encrypted Moxfield user-agent (`moxfield_access.bin`): showcases, card tags, custom card images, purchases, the game tracker, value and price history, default token printings | **Never** |
+| `cache/` | Moxfield data, card images, Scryfall prices, set lists, saved decks, the sync log, downloaded updates, tag synergy downloads | Yes, by category |
+| `data/` | Things you made, plus the encrypted Moxfield user-agent (`moxfield_access.bin`): showcases, card tags, tag synergy links, custom card images, purchases, the game tracker, value and price history, default token printings | **Never** (only Reset Upkeep deletes it) |
 | `logs/` | `current.log` (this session) and `previous.log` (the one before): everything the app prints, errors and crash tracebacks, timestamped. Settings → Logs → Open log folder | No — each start replaces `previous.log` |
 
 To move from running the source to the downloaded app (or back), copy the `data/` folder across — the cache refills itself.
@@ -179,13 +180,15 @@ files/
 │   └── token_print.py     token sheets (.docx)
 ├── logic/                 card features that aren't screens
 │   ├── availability.py    which of a deck's cards you own / have free
+│   ├── tag_synergy/       which tags go together in real decks (downloads + engine)
+│   ├── commander_synergy.py   the commander of the day's best partners
 │   └── card_search.py, card_sort.py, deck_stats.py, daily_commander.py
 ├── core/                  app plumbing
 │   ├── paths.py           all file locations
 │   ├── image_cache.py     every image download (cached on disk)
 │   ├── self_test.py       the build check: bundled files + libraries
-│   ├── text_format.py     "3 cards", "€1,234.50" — the same everywhere
-│   └── session.py, session_log.py, sync_log.py, cache_io.py, version.py, ...
+│   ├── text_format.py     "3 cards", "€1 234.50", "17-12-2026" — the same everywhere
+│   └── session.py, session_log.py, sync_log.py, cache_io.py, download.py, version.py, ...
 ├── models/                card.py (Printing, Copies: what a card is),
 │   │                      collection, decks, purchases, card tags,
 │   │                      value / price history, ...

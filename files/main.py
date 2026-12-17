@@ -6,15 +6,8 @@ instead — see self_test.py).
 """
 
 import sys
-from pathlib import Path
 
 from core import paths
-
-
-def load_stylesheet(path: Path) -> str:
-    """Reads a .qss stylesheet file as text. path: path to the .qss file.
-    Returns its contents, ready to pass to QApplication.setStyleSheet()."""
-    return path.read_text(encoding="utf-8")
 
 
 def main():
@@ -30,6 +23,7 @@ def main():
     from core import session
     from app import MTGApp
     from ui.main_window import MainWindow
+    from ui import theme
 
     mtg_app = MTGApp(session.get_saved_username())
     # No eager deck.load() — each deck loads on demand when its detail screen opens
@@ -37,7 +31,7 @@ def main():
     qt_app = QApplication(sys.argv)
     qt_app.setApplicationName(paths.APP_NAME)
     qt_app.setWindowIcon(QIcon(str(paths.APP_ICON_PATH)))
-    qt_app.setStyleSheet(load_stylesheet(paths.STYLE_PATH))
+    qt_app.setStyleSheet(theme.stylesheet())  # style.qss with the theme's colors
 
     window = MainWindow(mtg_app)
     window.showMaximized()

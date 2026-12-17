@@ -1,16 +1,24 @@
 """SearchBox: the Scryfall-syntax search field used by the Collection
-and DeckDetail screens — a line edit plus a status label (result
-count, or the parse error when the query is invalid). Compiles the
+and DeckDetail screens — a line edit with a clear (×) button after it,
+plus a status label (result count, or the parse error when the query is
+invalid). Compiles the
 query (card_search.compile_query) once typing pauses and emits the
 resulting predicate; the screen decides what to filter with it.
 """
 
-from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtWidgets import QWidget, QHBoxLayout, QVBoxLayout, QLabel, QLineEdit, QSizePolicy
+from PySide6.QtCore import Qt, QSize, QTimer, Signal
+from PySide6.QtGui import QIcon
+from PySide6.QtWidgets import (
+    QWidget, QHBoxLayout, QVBoxLayout, QLabel, QLineEdit, QSizePolicy, QToolButton,
+)
 
 from logic import card_search
+from ui import theme
+from ui.icon_utils import cross_icon
 
-ERROR_COLOR = "#e06c6c"
+ERROR_COLOR = theme.ERROR
+CLEAR_ICON_SIZE = 14  # the × (as the sort / filter buttons' icons)
+FIELD_SPACING = 8  # between the field, the clear button and add_before_field widgets
 
 
 class SearchBox(QWidget):
@@ -46,10 +54,14 @@ class SearchBox(QWidget):
             self._status.setAlignment(Qt.AlignRight)
             self._status.setFixedWidth(width)
             self._status.setWordWrap(True)
-            # the whole box is exactly the field's width — otherwise a parent
-            # layout can hand it spare room, leaving a gap right of the field
-            self.setFixedWidth(width)
         layout.addWidget(self._status)
+
+        # [add_before_field widgets] field [×]
+        field_row = QHBoxLayout()
+        field_row.setContentsMargins(0, 0, 0, 0)
+        field_row.setSpacing(FIELD_SPACING)
+        self._field_row = field_row
+        layout.addLayout(field_row)
 
         self._input = QLineEdit()
         self._input.setObjectName("searchInput")
@@ -59,13 +71,41 @@ class SearchBox(QWidget):
             "Full guide: Settings → Search syntax"
         )
         self._input.setFixedWidth(width)
-        self._input.textChanged.connect(lambda _: self._timer.start())
-        layout.addWidget(self._input)
+        self._input.textChanged.connect(self._on_text_changed)
+        field_row.addWidget(self._input)
+
+        self._clear_btn = QToolButton()
+        self._clear_btn.setToolTip("Clear search")
+        icon = cross_icon(theme.TEXT, CLEAR_ICON_SIZE)
+        icon.addPixmap(cross_icon(theme.FAINT, CLEAR_ICON_SIZE).pixmap(CLEAR_ICON_SIZE), QIcon.Disabled)
+        self._clear_btn.setIcon(icon)
+        self._clear_btn.setIconSize(QSize(CLEAR_ICON_SIZE, CLEAR_ICON_SIZE))
+        self._clear_btn.setEnabled(False)  # (nothing to clear yet)
+        self._clear_btn.clicked.connect(self._clear_now)
+        field_row.addWidget(self._clear_btn)
 
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.setInterval(delay_ms)
         self._timer.timeout.connect(self._apply)
+
+    def add_before_field(self, widget: QWidget) -> QWidget:
+        """Puts `widget` (e.g. a Sort button) right before the field — after
+        the result count, so the count stays next to the sort and search."""
+        self._field_row.insertWidget(self._field_row.count() - 2, widget)
+        return widget
+
+    def _on_text_changed(self, text: str):
+        self._clear_btn.setEnabled(bool(text))
+        self._timer.start()
+
+    def _clear_now(self):
+        """The × button: empties the box and shows everything right away
+        (no typing pause to wait for)."""
+        self._input.clear()
+        self._timer.stop()
+        self._apply()
+        self._input.setFocus()
 
     def text(self) -> str:
         return self._input.text()
@@ -81,6 +121,7 @@ class SearchBox(QWidget):
         self._input.blockSignals(True)
         self._input.clear()
         self._input.blockSignals(False)
+        self._clear_btn.setEnabled(False)
         self._timer.stop()
         self.set_result_text("")
 

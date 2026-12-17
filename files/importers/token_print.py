@@ -20,6 +20,8 @@ from docx import Document
 from docx.shared import Mm, Pt
 from PIL import Image, ImageDraw
 
+from core import cache_io
+from core import paths
 from core.image_cache import get_original_image_path
 from models.card import as_copies
 
@@ -175,3 +177,17 @@ def square_corners(img: Image.Image) -> Image.Image:
         draw.rectangle([box[0][0], box[1][0], box[0][1], box[1][1]], fill=colour)
     background.paste(img, mask=img.split()[3])
     return background
+
+
+def last_folder() -> Path:
+    """Where the last token sheet was saved (the save dialog starts there),
+    else the user's Documents folder."""
+    settings = cache_io.read_json(paths.TOKEN_PRINTER_SETTINGS_PATH) or {}
+    return Path(settings.get("last_folder") or Path.home() / "Documents")
+
+
+def remember_folder(saved_file: Path):
+    """Remembers the folder a token sheet was just saved in, for next time."""
+    settings = cache_io.read_json(paths.TOKEN_PRINTER_SETTINGS_PATH) or {}
+    cache_io.write_json(paths.TOKEN_PRINTER_SETTINGS_PATH,
+                        {**settings, "last_folder": str(Path(saved_file).parent)}, indent=1)

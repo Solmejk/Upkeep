@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
     QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
-from core.text_format import plural
+from core.text_format import number, plural
 from logic import card_search, tag_rules
 from models import card_tags
 from ui import theme
@@ -248,7 +248,7 @@ class TagManagerPanel(QWidget):
             owned = {c.name for c in self.app.collection.cards if not c.printing.is_land}
             if owned:
                 done = len(owned & card_tags.tagged_names())
-                text += f" · {done:,} of the {len(owned):,} unique non-land cards in your collection"
+                text += f" · {number(done)} of the {number(len(owned))} unique non-land cards in your collection"
         text += f" · {plural(len(counts), 'tag')}"
         self._summary.setText(text)
 

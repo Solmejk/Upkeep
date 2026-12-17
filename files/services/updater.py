@@ -26,6 +26,7 @@ from pathlib import Path
 import requests
 
 from core import paths
+from core.download import download_file
 from core.version import VERSION
 
 REPO = "Solmejk/Upkeep"
@@ -104,25 +105,9 @@ def check() -> "Release | None":
 def download(release: Release, progress=None) -> Path:
     """Downloads the release's Setup.exe into DOWNLOAD_DIR; progress(done,
     total) is called as it goes (total 0 if unknown). Returns its path."""
-    DOWNLOAD_DIR.mkdir(parents=True, exist_ok=True)
     dest = DOWNLOAD_DIR / f"Upkeep-Setup-{release.version}.exe"
-    partial = dest.with_suffix(".part")
-    with requests.get(release.setup_url, headers={"User-Agent": HEADERS["User-Agent"]},
-                      stream=True, timeout=TIMEOUT) as response:
-        response.raise_for_status()
-        total = int(response.headers.get("Content-Length") or release.setup_size or 0)
-        done = 0
-        with open(partial, "wb") as f:
-            for chunk in response.iter_content(chunk_size=256 * 1024):
-                f.write(chunk)
-                done += len(chunk)
-                if progress:
-                    progress(done, total)
-    if total and done != total:
-        partial.unlink(missing_ok=True)
-        raise OSError(f"download incomplete ({done} of {total} bytes)")
-    partial.replace(dest)
-    return dest
+    return download_file(release.setup_url, dest, headers={"User-Agent": HEADERS["User-Agent"]},
+                         progress=progress, timeout=TIMEOUT, expected_size=release.setup_size or 0)
 
 
 def clean_downloads():

@@ -1,6 +1,10 @@
+/* Colors are named, not written: @PRIMARY, @TEXT, @SURFACE, ... are filled in
+   from ui/theme.py when the app loads this file (theme.stylesheet()), so a
+   color is changed there, once, for the whole app. */
+
 QMainWindow, QWidget {
-    background-color: #1a1a1a;
-    color: #e8e8e8;
+    background-color: @PAGE_BG;
+    color: @TEXT;
     font-size: 13px;
 }
 /* Dropdowns (and their popup lists) in pt, not px: with a px-only font
@@ -14,7 +18,7 @@ QComboBox, QComboBox QAbstractItemView {
 /* Sidebar container + all its children share this background */
 QWidget#sidebar,
 QWidget#sidebarHeader {
-    background-color: #222222;
+    background-color: @SURFACE;
 }
 
 QLabel#sidebarAvatar {
@@ -24,15 +28,15 @@ QLabel#sidebarAvatar {
 }
 
 QLabel#sidebarUsername {
-    color: #e8e8e8;
+    color: @TEXT;
     font-size: 14px;
     font-weight: bold;
     background-color: transparent;
 }
 
 QListWidget#sidebarList {
-    background-color: #222222;
-    color: #e8e8e8;
+    background-color: @SURFACE;
+    color: @TEXT;
     border: none;
     outline: 0;
 }
@@ -41,32 +45,36 @@ QListWidget#sidebarList::item {
     border-left: 3px solid transparent;
 }
 QListWidget#sidebarList::item:selected {
-    background-color: #2d2d2d;
-    color: #e8a838;
-    border-left: 3px solid #e8a838;
+    background-color: @BORDER;
+    color: @PRIMARY;
+    border-left: 3px solid @PRIMARY;
 }
 QListWidget#sidebarList::item:hover {
-    background-color: #2d2d2d;
+    background-color: @BORDER;
 }
 
 QPushButton {
-    background-color: #e8a838;
-    color: #1a1a1a;
+    background-color: @PRIMARY;
+    color: @ON_PRIMARY;
     border: none;
     padding: 8px 16px;
     border-radius: 4px;
     font-weight: bold;
 }
 QPushButton:hover {
-    background-color: #f5c46a;
+    background-color: @PRIMARY_HOVER;
 }
 QPushButton:pressed {
-    background-color: #c48d28;
+    background-color: @PRIMARY_PRESSED;
+}
+QPushButton:disabled {
+    background-color: @BORDER;
+    color: @MUTED;
 }
 
 QFrame#statsFrame {
-    background-color: #222222;
-    border: 1px solid #2d2d2d;
+    background-color: @SURFACE;
+    border: 1px solid @BORDER;
     border-radius: 6px;
     padding: 12px;
 }
@@ -80,18 +88,34 @@ QLabel {
 QLabel#homeTitle {
     font-size: 24px;
     font-weight: bold;
-    color: #e8a838;
+    color: @PRIMARY;
 }
 
 QLabel#placeholderLabel {
     font-size: 18px;
-    color: #888888;
+    color: @MUTED;
+}
+
+/* The bars along a page's top and bottom (ui/components/page_bar.py) */
+QWidget#topBar {
+    background-color: @SURFACE;
+    border-bottom: 1px solid @BORDER;
+}
+QWidget#bottomBar {
+    background-color: @SURFACE;
+    border-top: 1px solid @BORDER;
+}
+
+/* A large card image beside a page (ui/components/card_preview.py) */
+QWidget#cardPreview {
+    background-color: @PAGE_BG;
+    border-right: 1px solid @BORDER;
 }
 
 QLabel#screenTitle {
     font-size: 24px;
     font-weight: bold;
-    color: #e8a838;
+    color: @PRIMARY;
     background-color: transparent;
 }
 
@@ -107,11 +131,11 @@ QLabel#imageTilePicture {
     border-radius: 14px;
 }
 QLabel#imageTilePicture:hover {
-    border: 2px solid #e8a838;
+    border: 2px solid @PRIMARY;
 }
 
 QLabel#imageTileCaption {
-    color: #e8e8e8;
+    color: @TEXT;
     font-size: 12px;
     font-weight: bold;
     background-color: transparent;
@@ -120,88 +144,93 @@ QLabel#imageTileCaption {
 
 QLabel#deckDetailValue {
     font-size: 18px;
-    color: #e8a838;
+    color: @PRIMARY;
     background-color: transparent;
 }
 
 QLabel#deckSectionHeader {
     font-size: 16px;
     font-weight: bold;
-    color: #e8e8e8;
+    color: @TEXT;
     background-color: transparent;
     padding-top: 8px;
-    border-bottom: 1px solid #2d2d2d;
+    border-bottom: 1px solid @BORDER;
     padding-bottom: 6px;
 }
 
 QLabel#activeLabel {
-    color: #e8e8e8;
+    color: @TEXT;
     font-weight: bold;
     background-color: transparent;
 }
 
 QLabel#filterLabel {
-    color: #e8e8e8;
+    color: @TEXT;
     font-weight: bold;
     background-color: transparent;
 }
 
 QPushButton#backButton {
     background-color: transparent;
-    color: #e8a838;
-    border: 1px solid #2d2d2d;
+    color: @PRIMARY;
+    border: 1px solid @BORDER;
     padding: 6px 12px;
 }
 QPushButton#backButton:hover {
-    background-color: #2d2d2d;
-    border: 1px solid #e8a838;
+    background-color: @BORDER;
+    border: 1px solid @PRIMARY;
+}
+QPushButton#backButton:disabled {
+    background-color: transparent;
+    color: @MUTED;
+    border: 1px solid @BORDER;
 }
 
 QWidget#cardModal {
-    background-color: rgba(0, 0, 0, 180);
+    background-color: @OVERLAY;
 }
 
 QWidget#cardModalContent {
-    background-color: #222222;
+    background-color: @SURFACE;
     border-radius: 12px;
-    border: 1px solid #2d2d2d;
+    border: 1px solid @BORDER;
 }
 
 QLabel#cardModalName {
     font-size: 18px;
     font-weight: bold;
-    color: #e8e8e8;
+    color: @TEXT;
     background-color: transparent;
 }
 
 QLabel#cardModalMeta {
     font-size: 13px;
-    color: #aaaaaa;
+    color: @SUBTLE;
     background-color: transparent;
 }
 
 QLabel#collectionStats {
-    color: #e8e8e8;
+    color: @TEXT;
     font-size: 13px;
     background-color: transparent;
 }
 
 QLineEdit#searchInput {
-    background-color: #2a2a2a;
-    color: #e8e8e8;
-    border: 1px solid #2d2d2d;
+    background-color: @CONTROL_BG;
+    color: @TEXT;
+    border: 1px solid @BORDER;
     border-radius: 4px;
     padding: 8px 12px;
     font-size: 13px;
 }
 QLineEdit#searchInput:focus {
-    border: 1px solid #e8a838;
+    border: 1px solid @PRIMARY;
 }
 
 QPlainTextEdit#exportText, QPlainTextEdit#syncLogText {
-    background-color: #2a2a2a;
-    color: #e8e8e8;
-    border: 1px solid #2d2d2d;
+    background-color: @CONTROL_BG;
+    color: @TEXT;
+    border: 1px solid @BORDER;
     border-radius: 4px;
     padding: 8px 12px;
     font-family: Consolas, monospace;
@@ -209,16 +238,16 @@ QPlainTextEdit#exportText, QPlainTextEdit#syncLogText {
 }
 
 QLabel#resultCount {
-    color: #888888;
+    color: @MUTED;
     font-size: 12px;
     background-color: transparent;
     padding-right: 12px;
 }
 
 QToolButton {
-    background-color: #2a2a2a;
-    color: #e8e8e8;
-    border: 1px solid #2d2d2d;
+    background-color: @CONTROL_BG;
+    color: @TEXT;
+    border: 1px solid @BORDER;
     border-radius: 4px;
     padding: 8px 16px;
     font-weight: bold;
@@ -229,12 +258,12 @@ QToolButton {
     font-size: 10pt;
 }
 QToolButton:hover {
-    border: 1px solid #e8a838;
+    border: 1px solid @PRIMARY;
 }
 QToolButton:checked {
-    background-color: #e8a838;
-    color: #1a1a1a;
-    border: 1px solid #e8a838;
+    background-color: @PRIMARY;
+    color: @ON_PRIMARY;
+    border: 1px solid @PRIMARY;
 }
 QToolButton::menu-indicator {
     image: none;
@@ -242,9 +271,9 @@ QToolButton::menu-indicator {
 }
 
 QMenu {
-    background-color: #222222;
-    color: #e8e8e8;
-    border: 1px solid #2d2d2d;
+    background-color: @SURFACE;
+    color: @TEXT;
+    border: 1px solid @BORDER;
     padding: 4px;
 }
 QMenu::item {
@@ -252,86 +281,110 @@ QMenu::item {
     border-radius: 4px;
 }
 QMenu::item:selected {
-    background-color: #2d2d2d;
+    background-color: @BORDER;
 }
 
 QCheckBox {
-    color: #e8e8e8;
+    color: @TEXT;
     background-color: transparent;
     padding: 4px 8px;
 }
 QCheckBox::indicator {
     width: 14px;
     height: 14px;
-    border: 1px solid #2d2d2d;
+    border: 1px solid @BORDER;
     border-radius: 3px;
-    background-color: #2a2a2a;
+    background-color: @CONTROL_BG;
 }
 QCheckBox::indicator:checked {
-    background-color: #e8a838;
-    border: 1px solid #e8a838;
+    background-color: @PRIMARY;
+    border: 1px solid @PRIMARY;
 }
-/* Radio buttons (e.g. the Game Tracker's winner) — round, orange when checked */
+/* Radio buttons (e.g. the Game Tracker's winner) — round, PRIMARY when checked */
 QRadioButton {
-    color: #e8e8e8;
+    color: @TEXT;
     spacing: 6px;
     background-color: transparent;
 }
 QRadioButton::indicator {
     width: 14px;
     height: 14px;
-    border: 1px solid #555555;
+    border: 1px solid @FAINT;
     border-radius: 8px;
-    background-color: #2a2a2a;
+    background-color: @CONTROL_BG;
 }
 QRadioButton::indicator:hover {
-    border: 1px solid #e8a838;
+    border: 1px solid @PRIMARY;
 }
 QRadioButton::indicator:checked {
-    background-color: #e8a838;
-    border: 3px solid #2a2a2a;
-    outline: 1px solid #e8a838;
+    background-color: @PRIMARY;
+    border: 3px solid @CONTROL_BG;
+    outline: 1px solid @PRIMARY;
 }
 
 QFrame#settingsSection {
-    background-color: #222222;
-    border: 1px solid #2d2d2d;
+    background-color: @SURFACE;
+    border: 1px solid @BORDER;
     border-radius: 6px;
 }
 
 QLabel#settingsSectionTitle {
-    color: #e8a838;
+    color: @PRIMARY;
     font-size: 15px;
     font-weight: bold;
     background-color: transparent;
 }
 
 QLabel#settingsDescription {
-    color: #888888;
+    color: @MUTED;
     font-size: 12px;
     background-color: transparent;
     padding-bottom: 4px;
 }
 
+/* Readable body text inside a card (e.g. a card's rules text) */
+QLabel#bodyText {
+    color: @TEXT;
+    font-size: 13px;
+    background-color: transparent;
+    padding: 6px 0;
+}
+
+/* A card's headline name (e.g. Home: the commander of the day) */
+QLabel#headline {
+    color: @TEXT;
+    font-size: 26px;
+    font-weight: bold;
+    background-color: transparent;
+}
+
+/* A card's headline figure (e.g. Home: the collection's value) */
+QLabel#statValue {
+    color: @TEXT;
+    font-size: 32px;
+    font-weight: bold;
+    background-color: transparent;
+}
+
 QLabel#settingsLabel {
-    color: #e8e8e8;
+    color: @TEXT;
     font-size: 13px;
     background-color: transparent;
 }
 
 QTextBrowser#searchHelp {
-    background-color: #222222;
-    color: #e8e8e8;
-    border: 1px solid #2d2d2d;
+    background-color: @SURFACE;
+    color: @TEXT;
+    border: 1px solid @BORDER;
     border-radius: 6px;
     padding: 12px 20px;
     font-size: 13px;
 }
 
 QListWidget#deckList {
-    background-color: #222222;
-    color: #e8e8e8;
-    border: 1px solid #2d2d2d;
+    background-color: @SURFACE;
+    color: @TEXT;
+    border: 1px solid @BORDER;
     border-radius: 6px;
     padding: 6px;
     font-size: 13px;
@@ -341,17 +394,17 @@ QListWidget#deckList::item {
     padding: 2px 4px;
 }
 QListWidget#deckList::item:hover {
-    background-color: #2d2d2d;
+    background-color: @BORDER;
 }
 QListWidget#deckList::item:selected {
-    background-color: #2d2d2d;
-    color: #e8a838;
+    background-color: @BORDER;
+    color: @PRIMARY;
 }
 
 QSpinBox#basicLandCount {
-    background-color: #2a2a2a;
-    color: #e8e8e8;
-    border: 1px solid #2d2d2d;
+    background-color: @CONTROL_BG;
+    color: @TEXT;
+    border: 1px solid @BORDER;
     border-radius: 4px;
     padding: 6px;
     font-size: 14px;
@@ -367,45 +420,45 @@ QSpinBox#basicLandCount::down-button {
     border: none;
 }
 QPushButton#stepButton {
-    background-color: #2a2a2a;
-    color: #e8a838;
-    border: 1px solid #2d2d2d;
+    background-color: @CONTROL_BG;
+    color: @PRIMARY;
+    border: 1px solid @BORDER;
     padding: 6px 0;
     font-size: 16px;
     font-weight: bold;
 }
 QPushButton#stepButton:hover {
-    border: 1px solid #e8a838;
+    border: 1px solid @PRIMARY;
 }
 
 QPushButton#removeButton {
     background-color: transparent;
-    color: #e8e8e8;
-    border: 1px solid #2d2d2d;
+    color: @TEXT;
+    border: 1px solid @BORDER;
     padding: 4px 0;
     font-size: 12px;
 }
 QPushButton#removeButton:hover {
-    color: #e06c6c;
-    border: 1px solid #e06c6c;
+    color: @ERROR;
+    border: 1px solid @ERROR;
 }
 
 QLabel#resultCountAbove {
-    color: #888888;
+    color: @MUTED;
     font-size: 12px;
     background-color: transparent;
 }
 
 QLabel#chartTitle {
-    color: #e8e8e8;
-    font-size: 9pt;
+    color: @TEXT;
+    font-size: 11pt;
     font-weight: bold;
     background-color: transparent;
 }
 
 QPushButton#languageWarning {
     background-color: transparent;
-    color: #e8a838;
+    color: @PRIMARY;
     border: none;
     padding: 2px 0;
     font-size: 13px;
@@ -415,7 +468,7 @@ QPushButton#languageWarning:hover {
     text-decoration: underline;
 }
 QPushButton#languageWarning[confirmed="true"] {
-    color: #888888;
+    color: @MUTED;
     font-weight: normal;
 }
 
@@ -435,7 +488,7 @@ QListWidget#showcaseCards::item:selected {
 
 QPushButton#showcaseName {
     background-color: transparent;
-    color: #e8e8e8;
+    color: @TEXT;
     border: none;
     padding: 0;
     font-size: 18px;
@@ -443,22 +496,22 @@ QPushButton#showcaseName {
     text-align: left;
 }
 QPushButton#showcaseName:hover {
-    color: #e8a838;
+    color: @PRIMARY;
     text-decoration: underline;
 }
 QPushButton#showcaseName[editing="true"],
 QPushButton#showcaseName[editing="true"]:hover {
-    color: #e8a838;
+    color: @PRIMARY;
     text-decoration: none;
 }
 
 /* Stats tables (Game Tracker: Players / Decks) — a dark card like the
-   settings sections: orange header, soft alternating rows, no grid. */
+   settings sections: PRIMARY header, soft alternating rows, no grid. */
 QTableWidget#statsTable {
-    background-color: #222222;
-    alternate-background-color: #262626;
-    color: #e8e8e8;
-    border: 1px solid #2d2d2d;
+    background-color: @SURFACE;
+    alternate-background-color: @ROW_ALT;
+    color: @TEXT;
+    border: 1px solid @BORDER;
     border-radius: 6px;
     font-size: 13px;
     outline: 0;
@@ -468,19 +521,19 @@ QTableWidget#statsTable::item {
     border: none;
 }
 QTableWidget#statsTable::item:hover {
-    background-color: #2d2d2d;
+    background-color: @BORDER;
 }
 QTableWidget#statsTable QHeaderView {
     background-color: transparent;
 }
 QTableWidget#statsTable QHeaderView::section {
-    background-color: #1e1e1e;
-    color: #e8a838;
+    background-color: @HEADER_BG;
+    color: @PRIMARY;
     font-weight: bold;
     font-size: 12px;
     padding: 8px 10px;
     border: none;
-    border-bottom: 1px solid #e8a838;
+    border-bottom: 1px solid @PRIMARY;
 }
 QTableWidget#statsTable QHeaderView::section:first {
     border-top-left-radius: 6px;
@@ -489,31 +542,31 @@ QTableWidget#statsTable QHeaderView::section:last {
     border-top-right-radius: 6px;
 }
 QTableWidget#statsTable QHeaderView::section:hover {
-    color: #f0c060;
+    color: @PRIMARY_HOVER;
 }
 QTableWidget#statsTable QTableCornerButton::section {
-    background-color: #1e1e1e;
+    background-color: @HEADER_BG;
     border: none;
 }
 
-/* Progress bars (the update download, ...) — the app's yellow, not
+/* Progress bars (the update download, ...) — the app's PRIMARY, not
    Windows' default green */
 QProgressBar {
-    background-color: #2a2a2a;
-    border: 1px solid #3a3a3a;
+    background-color: @CONTROL_BG;
+    border: 1px solid @OUTLINE;
     border-radius: 4px;
-    color: #e8e8e8;
+    color: @TEXT;
     text-align: center;
     min-height: 18px;
 }
 QProgressBar::chunk {
-    background-color: #e8a838;
+    background-color: @PRIMARY;
     border-radius: 3px;
 }
 
 /* Sidebar sync progress (ui/sidebar.py set_progress) */
 QLabel#syncStatusText {
-    color: #9a9a9a;
+    color: @SUBTLE;
     font-size: 11px;
     background: transparent;
 }
@@ -526,3 +579,99 @@ QProgressBar#syncStatusBar {
 QProgressBar#syncStatusBar::chunk {
     border-radius: 3px;
 }
+
+/* Scrollbars (every scroll area): no arrows, no track — a thin rounded
+   handle, dimmed (@SCROLLBAR) until the mouse is on it, then @SCROLLBAR_HOVER
+   and a little wider. */
+QScrollBar:vertical {
+    background: transparent;
+    width: 12px;
+    margin: 0;
+    border: none;
+}
+QScrollBar:horizontal {
+    background: transparent;
+    height: 12px;
+    margin: 0;
+    border: none;
+}
+QScrollBar::handle:vertical {
+    background: @SCROLLBAR;
+    border-radius: 3px;
+    min-height: 40px;
+    margin: 2px 3px;
+}
+QScrollBar::handle:horizontal {
+    background: @SCROLLBAR;
+    border-radius: 3px;
+    min-width: 40px;
+    margin: 3px 2px;
+}
+QScrollBar::handle:vertical:hover,
+QScrollBar::handle:vertical:pressed {
+    background: @SCROLLBAR_HOVER;
+    border-radius: 4px;
+    margin: 2px 2px;
+}
+QScrollBar::handle:horizontal:hover,
+QScrollBar::handle:horizontal:pressed {
+    background: @SCROLLBAR_HOVER;
+    border-radius: 4px;
+    margin: 2px 2px;
+}
+QScrollBar::add-line, QScrollBar::sub-line {
+    width: 0;
+    height: 0;
+    border: none;
+    background: none;
+}
+QScrollBar::add-page, QScrollBar::sub-page {
+    background: none;
+}
+QAbstractScrollArea::corner {
+    background: transparent;
+}
+
+/* Bottom bar: a thin vertical line between groups of stats */
+QFrame#barDivider { background: @FAINT; border: none; }
+
+/* A card stack's popup (CardStackPopup): its versions in a small grid */
+QFrame#stackPopup { background: @SURFACE; border: 1px solid @BORDER; border-radius: 12px; }
+QFrame#stackPopup QListView { background: transparent; border: none; }
+
+/* Game Tracker popouts (TrackerPopout): × in the corner; the sections'
+   plain containers stay transparent on the panel */
+QToolButton#popoutClose {
+    background: transparent;
+    border: none;
+    border-radius: 6px;
+    padding: 6px;
+}
+QToolButton#popoutClose:hover {
+    background: @BORDER;
+}
+QWidget#popoutBlock {
+    background: transparent;
+}
+
+/* Availability: saved-deck cards */
+QFrame#savedDeckCard { background: @SURFACE; border: 1px solid @BORDER; border-radius: 12px; }
+QFrame#savedDeckCard:hover { border-color: @PRIMARY; }
+QFrame#savedDeckCard QLabel { background: transparent; border: none; }
+QLabel#savedDeckName { font-size: 17px; font-weight: bold; color: @TEXT; }
+QToolButton#cardIconButton { background: transparent; border: none; border-radius: 6px; padding: 5px; }
+QToolButton#cardIconButton:hover { background: @BORDER; }
+
+/* Other Apps: app cards */
+QFrame#appCard { background: @SURFACE; border: 1px solid @BORDER; border-radius: 12px; }
+QFrame#appCard:hover { border-color: @PRIMARY; }
+QFrame#appCard QLabel { background: transparent; border: none; }
+QFrame#appCard QLabel#appCardName { font-size: 17px; font-weight: bold; color: @TEXT; }
+QFrame#appCard QLabel#appCardBadge { background: @BORDER; color: @PRIMARY; border-radius: 10px; font-size: 20px; font-weight: bold; }
+QFrame#appCard QLabel#appCardArrow { color: @MUTED; font-size: 20px; }
+QFrame#appCard:hover QLabel#appCardArrow { color: @PRIMARY; }
+
+/* Settings: column titles, the Reset button */
+QLabel#settingsGroupTitle { color: @MUTED; font-size: 13px; font-weight: bold; letter-spacing: 1px; }
+QPushButton#dangerButton { background-color: transparent; color: @LOSS; border: 1px solid @LOSS; }
+QPushButton#dangerButton:hover { background-color: @LOSS; color: @TEXT; }

@@ -9,7 +9,7 @@ and a purchase can be marked received (green check in the list).
 from PySide6.QtCore import Qt, Signal, QSize, QPoint
 from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QListWidget,
+    QWidget, QVBoxLayout, QLabel, QPushButton, QListWidget,
     QListWidgetItem, QStackedWidget, QFileDialog, QMessageBox, QMenu,
 )
 
@@ -17,10 +17,10 @@ from datetime import date
 from pathlib import Path
 
 from importers import cardmarket
-from core.text_format import euro, plural
+from core.text_format import day, euro, plural
 from models import purchases
 from models.card import Copies
-from ui.components.section_card import back_button
+from ui.components.page_bar import TopBar
 from ui.background import run_in_background
 from ui.icon_utils import check_icon
 from ui.screens.collection import CollectionScreen
@@ -36,7 +36,7 @@ def purchase_summary(p: dict) -> str:
     if p.get("seller"):
         parts.append(p["seller"])
     if p.get("date"):
-        parts.append(p["date"])
+        parts.append(day(p["date"]))
     parts.append(plural(sum(e.quantity for e in purchases.received_entries(p)), "card"))
     if p.get("total") is not None:
         parts.append(euro(p['total']))
@@ -72,32 +72,23 @@ class PurchasesScreen(QWidget):
     # ------------------------------------------------------------ list
     def _build_list_page(self) -> QWidget:
         page = QWidget()
-        outer = QVBoxLayout(page)
-        outer.setContentsMargins(40, 30, 40, 40)
+        root = QVBoxLayout(page)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+        top = TopBar("Purchases", on_back=self.back_requested.emit)
+        root.addWidget(top)
+        body = QWidget()
+        root.addWidget(body, 1)
+        outer = QVBoxLayout(body)
+        outer.setContentsMargins(40, 24, 40, 40)
         outer.setSpacing(16)
 
-        top_bar = QHBoxLayout()
-        back_btn = back_button(self.back_requested.emit)
-        top_bar.addWidget(back_btn)
-        top_bar.addStretch()
-        outer.addLayout(top_bar)
-
-        title_row = QHBoxLayout()
-        title = QLabel("Purchases")
-        title.setObjectName("screenTitle")
-        title_row.addWidget(title)
-        title_row.addStretch()
         self._import_btn = QPushButton("Import purchase PDF…")
         self._import_btn.setToolTip(
             "A Cardmarket purchase PDF. If its ArticlesFromShipment<order number>.csv is in "
             "the same folder, card and foil counts are checked against it.")
         self._import_btn.clicked.connect(self._on_import)
-        title_row.addWidget(self._import_btn)
-        title_container = QWidget()
-        title_container.setLayout(title_row)
-        title_container.setMaximumWidth(760)  # button lines up with the list's right edge
-        title_row.setContentsMargins(0, 0, 0, 0)
-        outer.addWidget(title_container)
+        top.add(self._import_btn)
 
         self._empty_label = QLabel(
             "No purchases yet. Import a Cardmarket purchase PDF — every card is looked up on "
@@ -127,7 +118,7 @@ class PurchasesScreen(QWidget):
             # blank icon when not received, so the text stays aligned
             item.setIcon(check_icon(RECEIVED_COLOR if p.get("received") else None))
             if p.get("received"):
-                item.setToolTip(f"Received {p.get('received_at') or ''}".strip())
+                item.setToolTip(f"Received {day(p.get('received_at') or '')}".strip())
             item.setData(Qt.UserRole, p["id"])
             item.setSizeHint(QSize(0, ROW_HEIGHT))
             self._list.addItem(item)
@@ -157,24 +148,22 @@ class PurchasesScreen(QWidget):
         self._detail = CollectionScreen(
             self.app, cards=purchases.received_entries(p), title=p["name"], refreshable=False,
             extra_stats=self._extra_stats(p),
+            on_back=self.reload,  # reload: card counts may have changed
         )
         self._detail.card_clicked.connect(self.card_clicked.emit)
         self._detail.entry_menu_requested.connect(self._on_card_menu)
 
-        # Back button before the title; export / delete after it
-        header = self._detail.header_layout
-        back_btn = back_button(self.reload)  # reload: card counts may have changed
-        header.insertWidget(0, back_btn)
-        header.insertSpacing(1, 16)
+        # the purchase's actions, right in the top bar
+        header = self._detail.top_bar
         self._received_btn = QPushButton()
         self._received_btn.clicked.connect(self._toggle_received)
-        header.addWidget(self._received_btn)
+        header.add(self._received_btn)
         self._update_received_button()
 
         self._restore_btn = QPushButton("Restore")
         self._restore_btn.setToolTip("Put back every card removed from this purchase")
         self._restore_btn.clicked.connect(self._restore_removed)
-        header.addWidget(self._restore_btn)
+        header.add(self._restore_btn)
         for text, tip, slot in (
             ("Export CSV…", "Save a Moxfield collection import CSV", self._export_csv),
             ("Copy list", "Copy a card list for a Moxfield deck / binder import", self._copy_list),
@@ -183,7 +172,7 @@ class PurchasesScreen(QWidget):
             btn = QPushButton(text)
             btn.setToolTip(tip)
             btn.clicked.connect(slot)
-            header.addWidget(btn)
+            header.add(btn)
         self._update_restore_button()
 
         self._detail_layout.addWidget(self._detail)
@@ -191,7 +180,7 @@ class PurchasesScreen(QWidget):
 
     @staticmethod
     def _extra_stats(p: dict) -> str:
-        """Purchase-specific stats lines (HTML) under the collection stats."""
+        """Purchase-specific stats lines (HTML), shown above the charts."""
         lines = []
         paid = []
         if p.get("article_value") is not None:
@@ -203,10 +192,10 @@ class PurchasesScreen(QWidget):
         if paid:
             lines.append("Paid: " + " · ".join(paid))
         meta = [x for x in (p.get("seller") and f"Seller: {p['seller']}",
-                            p.get("date") and f"Date: {p['date']}") if x]
+                            p.get("date") and f"Date: {day(p['date'])}") if x]
         if p.get("received"):
             meta.append(f"<span style='color:{RECEIVED_COLOR}'>✓ Received"
-                        + (f" {p['received_at']}" if p.get("received_at") else "") + "</span>")
+                        + (f" {day(p['received_at'])}" if p.get("received_at") else "") + "</span>")
         if meta:
             lines.append(" · ".join(meta))
         removed = [line for line in purchases.lines(p) if line.removed]
@@ -222,7 +211,7 @@ class PurchasesScreen(QWidget):
             lines.append(p["csv_check"])
         if p.get("skipped"):
             lines.append(f"{plural(len(p['skipped']), 'PDF line')} couldn't be read when importing")
-        return "<br><br>" + "<br>".join(lines) if lines else ""
+        return "<br>".join(lines)
 
     # --------------------------------------------------------- import
     def _on_import(self):
@@ -300,7 +289,7 @@ class PurchasesScreen(QWidget):
             self._received_btn.setIcon(check_icon(theme.PAGE_BG))
             self._received_btn.setToolTip("Click to mark as not received")
             self._received_btn.setStyleSheet(
-                f"QPushButton {{ background-color: {RECEIVED_COLOR}; color: #1a1a1a; }}")
+                f"QPushButton {{ background-color: {RECEIVED_COLOR}; color: {theme.ON_PRIMARY}; }}")
         else:
             self._received_btn.setText("Mark received")
             self._received_btn.setIcon(QIcon())  # no blank icon — it would push the text off-center

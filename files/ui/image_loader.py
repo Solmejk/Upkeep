@@ -1,11 +1,14 @@
 """ImageLoader: the app-wide singleton for fetching/decoding/rounding
 card and profile images off the main thread. ImageTile and
 CardThumbnailDelegate both submit() to it; it never blocks the UI.
+SVGs (e.g. set symbols) are drawn at the size asked for, so they stay
+sharp, and can be recolored (tint).
 """
 from PySide6.QtCore import (
     Qt, QObject, QRunnable, QThreadPool, Signal, Slot, QRectF,
 )
-from PySide6.QtGui import QImage, QPainter, QPainterPath
+from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath
+from PySide6.QtSvg import QSvgRenderer
 
 from core.image_cache import get_image_path
 
@@ -23,7 +26,7 @@ class _ImageLoadTask(QRunnable):
     """
 
     def __init__(self, token, url: str, cache_name: str,
-                 width: int, height: int, radius: int, fill: bool = False):
+                 width: int, height: int, radius: int, fill: bool = False, tint: str | None = None):
         """token: opaque value the caller uses to identify which tile
         this result belongs to (passed back unchanged in ready/failed).
         url: image URL to fetch. cache_name: on-disk cache key (see
@@ -37,6 +40,7 @@ class _ImageLoadTask(QRunnable):
         self.height = height
         self.radius = radius
         self.fill = fill  # exactly width x height (scaled to cover, centre cropped) vs fit inside
+        self.tint = tint  # a color painted over the image's opaque parts (its shape kept) — e.g. a black set symbol
         self.signals = _TaskSignals()
         # QThreadPool auto-deletes QRunnables the instant run() returns — from
         # the worker thread, before the queued ready/failed signal has been
@@ -59,10 +63,18 @@ class _ImageLoadTask(QRunnable):
                 return
 
             # 2. Decode as QImage (NOT QPixmap — QPixmap is main-thread only)
-            image = QImage(str(path))
-            if image.isNull():
+            if path.suffix.lower() == ".svg":
+                image = self._render_svg(path)
+            else:
+                image = QImage(str(path))
+            if image is None or image.isNull():
                 self.signals.failed.emit(self.token)
                 return
+            if self.tint:
+                painter = QPainter(image)
+                painter.setCompositionMode(QPainter.CompositionMode_SourceIn)
+                painter.fillRect(image.rect(), QColor(self.tint))
+                painter.end()
 
             # 3. Scale — to fit inside width x height, or (fill) to exactly
             # that size: cover it and trim the overflow from the centre, so a
@@ -101,6 +113,23 @@ class _ImageLoadTask(QRunnable):
             self.signals.failed.emit(self.token)
 
 
+    def _render_svg(self, path) -> QImage | None:
+        """The SVG at `path` drawn to fit width x height (its proportions
+        kept) — at the target size, not scaled up from a small bitmap."""
+        renderer = QSvgRenderer(str(path))
+        if not renderer.isValid():
+            return None
+        size = renderer.defaultSize()
+        size.scale(self.width, self.height, Qt.KeepAspectRatio)
+        image = QImage(size, QImage.Format_ARGB32_Premultiplied)
+        image.fill(Qt.transparent)
+        painter = QPainter(image)
+        painter.setRenderHint(QPainter.Antialiasing)
+        renderer.render(painter)
+        painter.end()
+        return image
+
+
 class ImageLoader:
     """App-wide singleton (use ImageLoader.instance()) queueing image
     fetch/decode work onto a shared 6-thread pool."""
@@ -128,12 +157,12 @@ class ImageLoader:
         return cls._instance
 
     def submit(self, token, url, cache_name, width, height, radius, on_ready, on_failed=None,
-               fill: bool = False):
+               fill: bool = False, tint: str | None = None):
         """Queues an image fetch/decode. token/url/cache_name/width/
         height/radius: see _ImageLoadTask. on_ready(token, QImage): called
         on the main thread when the image is ready. on_failed(token):
         called on the main thread if the fetch/decode fails; optional."""
-        task = _ImageLoadTask(token, url, cache_name, width, height, radius, fill)
+        task = _ImageLoadTask(token, url, cache_name, width, height, radius, fill, tint)
         self._inflight.append(task)
 
         task.signals.ready.connect(on_ready)

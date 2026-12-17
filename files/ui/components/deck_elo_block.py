@@ -1,8 +1,8 @@
 """DeckEloBlock: a deck's Game Tracker Elo on its deck page — the Elo
 chart (one point per game) with "Elo 1531 · 2 games · 100% win rate"
 underneath, titled like the stats row's other charts. Clicking the line
-opens the deck's Game Tracker popout. Shows a note instead when the deck
-has no recorded games.
+opens the deck's Game Tracker popout. Hidden when the deck has no
+recorded games.
 """
 
 from PySide6.QtCore import Qt, Signal
@@ -11,10 +11,8 @@ from PySide6.QtWidgets import QWidget, QVBoxLayout, QLabel
 from core.text_format import plural
 from models import game_tracker as gt
 from ui.theme import elo_color
-from ui.components.value_chart import ValueChart
-from ui import theme
+from ui.components.line_chart import LineChart
 
-MUTED = theme.MUTED
 WIDTH, CHART_HEIGHT = 300, 130
 
 
@@ -43,7 +41,7 @@ class DeckEloBlock(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(4)
-        self._chart = ValueChart(title="Elo", money=False, by_index=True, empty_text="")
+        self._chart = LineChart(title="Elo", money=False, by_index=True, empty_text="")
         self._chart.setFixedHeight(CHART_HEIGHT)
         layout.addWidget(self._chart)
         self._caption = QLabel()
@@ -51,6 +49,8 @@ class DeckEloBlock(QWidget):
         self._caption.setTextFormat(Qt.RichText)
         self._caption.setAlignment(Qt.AlignCenter)
         self._caption.setWordWrap(True)
+        self._caption.setCursor(Qt.PointingHandCursor)
+        self._caption.setToolTip("Click for the deck's Game Tracker stats (nemesis, prey, pilots)")
         layout.addWidget(self._caption)
 
     def show_deck(self, app, deck):
@@ -59,20 +59,13 @@ class DeckEloBlock(QWidget):
         title too."""
         tracker, stats = tracker_stats_for(app, deck)
         self._key = stats.key if stats else None
+        self.setVisible(stats is not None)  # nothing to show without games
         if stats is None:
-            self._chart.hide()
-            self._caption.setText(f"<span style='color:{MUTED}'>No games with this deck in the "
-                                  f"Game Tracker yet.</span>")
-            self._caption.setCursor(Qt.ArrowCursor)
-            self._caption.setToolTip("")
             return None
-        self._chart.show()
-        self._chart.setHistory(tracker.deck_elo_history(stats.key))
+        self._chart.set_points(tracker.deck_elo_history(stats.key))
         self._caption.setText(
             f"Elo <b style='color:{elo_color(stats.elo)}'>{stats.elo:.0f}</b>"
             f" · {plural(stats.games, 'game')} · {stats.win_rate * 100:.0f}% win rate")
-        self._caption.setCursor(Qt.PointingHandCursor)
-        self._caption.setToolTip("Click for the deck's Game Tracker stats (nemesis, prey, pilots)")
         return stats
 
     def mousePressEvent(self, event):

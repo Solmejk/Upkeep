@@ -1,17 +1,21 @@
-"""GameTrackerScreen: record games and see results. Left: every game,
-newest first (click to edit, right-click to edit / delete). Right: the
-Players table (games, wins, win %, Elo) and the Decks table (owner,
-games, win %, Elo — borrowed games count for the owner's deck), both
-sortable by clicking a header. Clicking a player's name (tables or
-games) opens their popout (player_clicked -> MainWindow's PlayerModal);
-clicking a deck in the Decks table opens its popout (deck_clicked ->
-TrackerDeckModal).
+"""GameTrackerScreen: record games and see results. A top bar (Players…,
+Record game); then your summary card (TrackerCard) and your Elo over
+time; below, the Players table (games, wins, win %, Elo) and the Decks
+table (owner, games, win %, Elo — borrowed games count for the owner's
+deck), both sortable by clicking a header, and right of them every game,
+newest first (click to edit, right-click to edit / delete). Clicking a
+player's name (tables or games) opens their popout (player_clicked ->
+MainWindow's PlayerModal); clicking a deck opens its popout (deck_clicked
+-> TrackerDeckModal).
+Other players' Moxfield decks get their commander looked up once
+(_fetch_commanders), for the decks' commander pictures.
 Data: models.game_tracker; dialogs:
 ui.components.game_dialog (record / edit) and players_dialog (manage
 players).
 """
 
 import html
+import sys
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor
@@ -20,19 +24,26 @@ from PySide6.QtWidgets import (
     QHeaderView, QScrollArea, QFrame, QMenu, QMessageBox, QAbstractItemView,
 )
 
-from core.text_format import plural
+from core.text_format import day, percent, plural
 from models import game_tracker as gt
+from services import moxfield
+from ui.background import run_in_background
 from ui.components.clickable_label import ClickableLabel
 from ui.components.game_dialog import GameDialog
 from ui.components.players_dialog import PlayersDialog
+from ui.components.page_bar import TopBar
+from ui.components.line_chart import LineChart
+from ui.components.titled import titled
+from ui.components.tracker_card import TrackerCard
 from ui import theme
 from ui.layout_utils import clear_layout
 
 WIN_COLOR = theme.WIN
-LOSS_COLOR = theme.LOSS
 MUTED = theme.MUTED
 TEXT = theme.TEXT
 GAMES_COLUMN_WIDTH = 440
+ELO_CHART_HEIGHT = 268  # about as tall as the summary card beside it
+SUMMARY_MAX_W = 540
 TABLE_MAX_ROWS = 12  # taller tables scroll
 PLAYER_ID_ROLE = Qt.UserRole + 1  # table cells naming a player carry their id
 DECK_KEY_ROLE = Qt.UserRole + 2   # Decks table name cells carry the deck's key
@@ -66,7 +77,7 @@ class _GameRow(QFrame):
         layout.setSpacing(4)
 
         players = screen.tracker.players
-        head = f"<b>{html.escape(game.date)}</b>  <span style='color:{MUTED}'>· {plural(len(game.seats), 'player')}"
+        head = f"<b>{html.escape(day(game.date))}</b>  <span style='color:{MUTED}'>· {plural(len(game.seats), 'player')}"
         head += " · no winner" if game.winner_id is None else ""
         head += "</span>"
         top = QLabel(head)
@@ -169,29 +180,46 @@ class GameTrackerScreen(QWidget):
         super().__init__()
         self.app = app
         self.tracker = gt.GameTracker()
+        self._bg_tasks = []
+        self._commanders_asked = set()  # deck ids looked up this session (found or not)
 
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(40, 30, 40, 30)
-        outer.setSpacing(16)
+        page = QVBoxLayout(self)
+        page.setContentsMargins(0, 0, 0, 0)
+        page.setSpacing(0)
 
-        header = QHBoxLayout()
-        title = QLabel("Game Tracker")
-        title.setObjectName("screenTitle")
-        header.addWidget(title)
-        header.addStretch()
+        top_bar = TopBar("Game Tracker")
         players_btn = QPushButton("Players…")
         players_btn.setObjectName("backButton")
         players_btn.clicked.connect(self._open_players)
-        header.addWidget(players_btn)
+        top_bar.add(players_btn)
         record_btn = QPushButton("Record game")
         record_btn.clicked.connect(self._record_game)
-        header.addWidget(record_btn)
-        outer.addLayout(header)
+        top_bar.add(record_btn)
+        page.addWidget(top_bar)
+
+        outer = QVBoxLayout()
+        outer.setContentsMargins(40, 24, 40, 30)
+        outer.setSpacing(16)
+        page.addLayout(outer, 1)
+
+        # Top: my summary card, then my Elo over time (one point per game)
+        top = QHBoxLayout()
+        top.setSpacing(28)
+        self._elo_chart = LineChart(money=False, by_index=True,
+                                    empty_text="Your Elo shows here once you've played a game.")
+        self._elo_chart.setFixedHeight(ELO_CHART_HEIGHT)
+        chart_block, _ = titled("My Elo over time", self._elo_chart)
+        self._summary = TrackerCard(self, heading="Your stats")
+        self._summary.setMaximumWidth(SUMMARY_MAX_W)
+        top.addWidget(self._summary, 0, Qt.AlignTop)
+        top.addWidget(chart_block, 1, Qt.AlignTop)
+        outer.addLayout(top)
+        outer.addSpacing(8)
 
         body = QHBoxLayout()
         body.setSpacing(28)
 
-        # Left: the games log (narrow)
+        # Right of the tables: the games log (narrow)
         left = QVBoxLayout()
         left.setContentsMargins(0, 0, 0, 0)
         self._games_title = QLabel("Games")
@@ -210,9 +238,8 @@ class GameTrackerScreen(QWidget):
         left_box = QWidget()
         left_box.setLayout(left)
         left_box.setFixedWidth(GAMES_COLUMN_WIDTH)
-        body.addWidget(left_box)
 
-        # Right: the stats tables
+        # Left: the stats tables
         right = QVBoxLayout()
         right.setSpacing(10)
         players_title = QLabel("Players")
@@ -233,7 +260,9 @@ class GameTrackerScreen(QWidget):
         self._no_stats.setObjectName("settingsDescription")
         right.addWidget(self._no_stats)
         right.addStretch()
-        body.addLayout(right, 1)
+        body.addLayout(right)
+        body.addWidget(left_box)
+        body.addStretch(1)
 
         outer.addLayout(body, 1)
         self.reload()
@@ -247,11 +276,42 @@ class GameTrackerScreen(QWidget):
         super().showEvent(event)
         self.reload()
 
+    # ------------------------------------------------- commanders (Moxfield)
+    def _fetch_commanders(self):
+        """Other players' Moxfield decks are recorded from their deck list,
+        which doesn't say the commander: looks each one up once (one
+        Moxfield request a deck, in the background; skipped without
+        Moxfield access) and saves it in the games, for the decks'
+        commander pictures."""
+        if not moxfield.has_user_agent():
+            return
+        own = {d.deck_id for d in self.app.decks}  # yours: known from your loaded decks
+        ids = [i for i in self.tracker.moxfield_decks_without_commander()
+               if i not in own and i not in self._commanders_asked]
+        if not ids:
+            return
+        self._commanders_asked.update(ids)
+        run_in_background(lambda: _look_up_commanders(ids), self._bg_tasks,
+                          on_finished=self._on_commanders)
+
+    def _on_commanders(self, found: dict):
+        """found: {deck id: commander} — saved, then the screen is refreshed."""
+        if not found:
+            return
+        tracker = gt.GameTracker()  # fresh from disk: a game may have been recorded meanwhile
+        for deck_id, commander in found.items():
+            tracker.set_commander(deck_id, commander)
+        self.reload()
+
     def reload(self):
         self.tracker = gt.GameTracker()
         self._fill_players()
         self._fill_decks()
         self._match_widths()
+        me = next((p for p in self.tracker.players.values() if self.app.is_me(p)), None)
+        self._summary.refresh()
+        self._elo_chart.set_points(self.tracker.player_elo_history(me.id) if me else [])
+        self._fetch_commanders()
 
         clear_layout(self._games_layout)
         games = self.tracker.games_sorted()
@@ -334,7 +394,7 @@ class GameTrackerScreen(QWidget):
                                   s.player.id),
                 _cell(str(s.games), s.games),
                 _cell(str(s.wins), s.wins),
-                _cell(f"{s.win_rate * 100:.0f}%", s.win_rate),
+                _cell(percent(s.win_rate * 100), s.win_rate),
                 _cell(f"{s.elo:.0f}", s.elo, theme.elo_color(s.elo)),
             ])
         self._fill_table(self._players_table, rows)
@@ -350,7 +410,7 @@ class GameTrackerScreen(QWidget):
                 deck_cell,
                 self._player_cell(_name_cell(self.player_label(s.owner), color=MUTED), s.owner.id),
                 _cell(str(s.games), s.games),
-                _cell(f"{s.win_rate * 100:.0f}%", s.win_rate),
+                _cell(percent(s.win_rate * 100), s.win_rate),
                 _cell(f"{s.elo:.0f}", s.elo, theme.elo_color(s.elo)),
             ])
         self._fill_table(self._decks_table, rows)
@@ -373,10 +433,28 @@ class GameTrackerScreen(QWidget):
             self.edit_game(game_id)
         elif picked is delete:
             game = self.tracker.game(game_id)
-            if QMessageBox.question(self, "Delete game", f"Delete the game from {game.date}?") == QMessageBox.Yes:
+            if QMessageBox.question(self, "Delete game", f"Delete the game from {day(game.date)}?") == QMessageBox.Yes:
                 self.tracker.delete_game(game_id)
                 self.reload()
 
     def _open_players(self):
         PlayersDialog(self, self.app, self.tracker).exec()
         self.reload()
+
+
+# ------------------------------------------------------------------ launcher
+def _look_up_commanders(deck_ids: list) -> dict:
+    """(Worker thread.) {deck id: commander} for the decks Moxfield knows a
+    commander for — one request each (moxfield._get keeps them 1.5 s apart);
+    a deck that fails (deleted, private, ...) is skipped."""
+    found = {}
+    for deck_id in deck_ids:
+        try:
+            commander = gt.fetch_moxfield_commander(deck_id)
+        except Exception as e:  # network / Moxfield errors: try again next session
+            print(f"Game Tracker: couldn't look up the commander of Moxfield deck {deck_id} ({e})",
+                  file=sys.stderr)
+            continue
+        if commander:
+            found[deck_id] = commander
+    return found

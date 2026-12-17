@@ -302,6 +302,19 @@ def all_paper_printings(scryfall_id: str) -> list[dict]:
 SETS_URL = "https://api.scryfall.com/sets"
 
 
+def oracle_cards_download() -> str:
+    """Where to download Scryfall's "Oracle Cards" bulk file (one entry per
+    card, ~160 MB): its .jsonl link if offered, else the JSON one. One API
+    request; raises on errors."""
+    response = api_get(API_ROOT + "bulk-data/oracle-cards", timeout=30)
+    response.raise_for_status()
+    meta = response.json()
+    url = meta.get("jsonl_download_uri") or meta.get("download_uri")
+    if not url:
+        raise ValueError(f"Scryfall's bulk-data answer has no download link: {sorted(meta)}")
+    return url
+
+
 def all_sets(timeout: int = 20) -> list[dict]:
     """Every set Scryfall knows (one request: the list isn't paged), as
     Scryfall set objects — code, name, set_type, released_at, card_count,

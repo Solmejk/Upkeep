@@ -1,7 +1,7 @@
 """Collection value over time: one data point (date, total EUR value,
 card count) per Moxfield price update, recorded each time the collection
 is refreshed — see sync.refresh_collection. Shown as a line chart on the
-Collection screen (ui.components.value_chart).
+Collection screen (ui.components.line_chart).
 
 A point is dated by when Moxfield last updated the prices (the cards'
 prices.lastUpdatedAtUtc), not by when you refreshed: refreshing before

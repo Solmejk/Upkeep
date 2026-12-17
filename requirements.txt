@@ -8,5 +8,6 @@ PySide6>=6.12,<6.13  # user interface
 requests>=2.32     # Moxfield / Scryfall
 python-docx>=1.2   # Token Printer: Word documents
 pillow>=13.0       # Token Printer: image rotation
+numpy>=2.0        # Tag synergy: the statistics
 pdfplumber>=0.11   # Cardmarket purchase PDFs (not needed if Poppler's pdftotext is installed)
 keyring>=25; sys_platform == "darwin"  # macOS: the Moxfield access key goes in the Keychain

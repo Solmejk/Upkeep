@@ -4,6 +4,10 @@ by default: clicking a card just shows its info. Clicking the showcase's
 name unlocks editing — Add cards, Rename, Delete, drag to reorder,
 right-click to remove — until Save locks it again. Changes are written
 as they're made (models.showcases); Save is what locks.
+
+KEPT FOR LATER, NOT IN USE: Home doesn't show the showcases for now, but
+they're coming back — don't delete this (or models/showcases.py) as
+unused code in a cleanup. Home's __init__ says how to add them again.
 """
 
 from PySide6.QtCore import Qt, QSize, Signal

@@ -45,7 +45,8 @@ from .store import GameTracker
 __all__ = [
     "DECK_CUSTOM", "DECK_LOCAL", "DECK_MOXFIELD", "ELO_K", "ELO_START", "FILE_VERSION", "GUEST",
     "MAX_PLAYERS", "MIN_PLAYERS", "MOXFIELD", "DeckRef", "DeckStats", "Game", "GameTracker",
-    "GameTrackerError", "Player", "PlayerStats", "Seat", "fetch_moxfield_decks", "nemesis", "prey",
+    "GameTrackerError", "Player", "PlayerStats", "Seat", "fetch_moxfield_commander", "fetch_moxfield_decks",
+    "nemesis", "prey",
 ]
 
 
@@ -55,3 +56,12 @@ def fetch_moxfield_decks(username: str) -> list:
     return [DeckRef(name=d["name"], source=DECK_MOXFIELD, deck_id=d["publicId"],
                     colors=list(d.get("colorIdentity") or []))
             for d in moxfield.search_decks(username).get("data", [])]
+
+
+def fetch_moxfield_commander(deck_id: str) -> str:
+    """The (first) commander's name of a public Moxfield deck, "" if it has
+    none — one Moxfield request (moxfield.fetch_deck). For decks recorded
+    from a player's deck list, which doesn't say the commander (see
+    GameTracker.set_commander). Raises on network errors."""
+    commanders = (moxfield.fetch_deck(deck_id).get("boards", {}).get("commanders") or {}).get("cards") or {}
+    return next((entry["card"]["name"] for entry in commanders.values()), "")

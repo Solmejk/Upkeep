@@ -12,6 +12,9 @@ most one).
 A card ref identifies one owned version — printing + finish (+ the
 copy's language) — and keeps the name and Scryfall ID so the card still
 shows if that copy later leaves the collection.
+
+KEPT FOR LATER, NOT IN USE: see ui/components/showcase_panel.py — don't
+delete it as unused code.
 """
 
 import uuid

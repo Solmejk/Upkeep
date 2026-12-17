@@ -1,17 +1,33 @@
 """Draws the app icon (files/assets/app_icon.png + app_icon.ico): a slim
-orange arrow pointing right on a dark rounded tile, with slanted slices
-trailing behind it so it looks like it's moving.
+cream arrow pointing right on a dark rounded tile, with sage slices
+trailing behind it so it looks like it's moving. The colors are the
+palette's (files/ui/theme.py: DARK, MID, SAGE, LIGHT) — after changing
+the palette, run this again.
 Run once; the results are committed, so builds don't need to run this:
 
     python tools/make_icon.py
 """
+import re
 from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-ASSETS = Path(__file__).resolve().parent.parent / "files" / "assets"
-ACCENT = (232, 168, 56, 255)  # the app's orange (ui/theme.py ACCENT)
-DARK = (26, 26, 26, 255)      # the app's background (ui/theme.py PAGE_BG)
+FILES = Path(__file__).resolve().parent.parent / "files"
+ASSETS = FILES / "assets"
+
+
+def palette_color(name: str) -> tuple:
+    """A palette color from ui/theme.py (e.g. DARK = "#222831"), as RGBA —
+    read from the file, so this needs nothing of the app installed."""
+    match = re.search(rf'^{name}\s*=\s*"#([0-9A-Fa-f]{{6}})"', (FILES / "ui" / "theme.py").read_text("utf-8"), re.M)
+    hex_color = match.group(1)
+    return tuple(int(hex_color[i:i + 2], 16) for i in (0, 2, 4)) + (255,)
+
+
+ARROW = palette_color("LIGHT")    # cream: the app's main color (PRIMARY)
+TRAIL = palette_color("SAGE")     # the muted accent, for the slices behind it
+TILE = palette_color("DARK")      # the window background
+EDGE = palette_color("MID")       # a thin rim, so the tile shows on a dark taskbar
 S = 1024  # drawn large, scaled down smoothly
 
 MID = S // 2
@@ -31,7 +47,7 @@ def slanted_band(left, right):
 
 img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
 d = ImageDraw.Draw(img)
-d.rounded_rectangle((40, 40, S - 40, S - 40), radius=200, fill=DARK)  # the tile
+d.rounded_rectangle((40, 40, S - 40, S - 40), radius=200, fill=TILE, outline=EDGE, width=24)  # the tile
 
 # The arrow: a triangular head and a short body with a slanted back end
 top, bottom, half = MID - BODY_HALF, MID + BODY_HALF, SLANT / 2
@@ -43,12 +59,12 @@ d.polygon([
     (BODY_START + half, top),          # body, top-left
     (HEAD_X, top),                     # body, top-right
     (HEAD_X, MID - HEAD_HALF),         # head, top corner
-], fill=ACCENT)
+], fill=ARROW)
 
 # The trailing slices, getting shorter the further behind they are
 right = BODY_START - GAP
 for width in SLICES:
-    d.polygon(slanted_band(right - width, right), fill=ACCENT)
+    d.polygon(slanted_band(right - width, right), fill=TRAIL)
     right -= width + GAP
 
 ASSETS.mkdir(parents=True, exist_ok=True)

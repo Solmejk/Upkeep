@@ -54,6 +54,7 @@ class Sidebar(QWidget):
         app: the MTGApp facade, used to populate the header immediately."""
         super().__init__()
         self.setObjectName("sidebar")
+        self.setAttribute(Qt.WA_StyledBackground)  # paint its QSS background (a QWidget subclass doesn't by default)
         self.setFixedWidth(180)
 
         layout = QVBoxLayout(self)
@@ -88,11 +89,14 @@ class Sidebar(QWidget):
         self._update_btn.setObjectName("sidebarUpdateButton")
         self._update_btn.setCursor(Qt.PointingHandCursor)
         self._update_btn.clicked.connect(self.update_requested.emit)
-        self._update_btn.hide()
-        update_row = QHBoxLayout()
+        # in its own box, hidden with the button — a bare layout would keep
+        # its margins (a gap at the bottom) while the button is hidden
+        self._update_box = QWidget()
+        update_row = QHBoxLayout(self._update_box)
         update_row.setContentsMargins(16, 8, 16, 16)
         update_row.addWidget(self._update_btn)
-        layout.addLayout(update_row)
+        self._update_box.hide()
+        layout.addWidget(self._update_box)
 
     def set_progress(self, snapshot):
         """snapshot: progress.snapshot() — (text, done, total), or None
@@ -113,7 +117,7 @@ class Sidebar(QWidget):
         """Shows the "Update to vX" button at the bottom."""
         self._update_btn.setText(f"Update to v{version}")
         self._update_btn.setToolTip("A new version of Upkeep is available")
-        self._update_btn.show()
+        self._update_box.show()
 
     def _build_header(self, app) -> QWidget:
         """Builds the avatar + username block and populates it via

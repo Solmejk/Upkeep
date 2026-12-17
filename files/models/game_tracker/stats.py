@@ -5,7 +5,7 @@ its owner + the deck, so borrowed games count for the owner's deck).
 GameTracker exposes each of these as a method.
 """
 
-from core.text_format import plural
+from core.text_format import day, plural
 
 from .data import ELO_START, DeckStats, PlayerStats
 from .elo import ratings as elo_ratings
@@ -38,7 +38,7 @@ def player_elo_history(tracker, player_id: str) -> list:
     for n, (game, rating) in enumerate(games, start=1):
         result = ("Won" if game.winner_id == player_id
                   else "No winner" if game.winner_id is None else "Lost")
-        points.append({"date": game.date, "label": f"Game {n} · {game.date}", "value": rating,
+        points.append({"date": game.date, "label": f"Game {n} · {day(game.date)}", "value": rating,
                        "detail": f"{result} · {plural(len(game.seats), 'player')}"})
     return points
 
@@ -58,7 +58,7 @@ def deck_elo_history(tracker, deck_key: tuple) -> list:
         result = ("Won" if game.winner_id == seat.player_id
                   else "No winner" if game.winner_id is None else "Lost")
         pilot = tracker.players[seat.player_id].display_name
-        points.append({"date": game.date, "label": f"Game {n} · {game.date}", "value": rating,
+        points.append({"date": game.date, "label": f"Game {n} · {day(game.date)}", "value": rating,
                        "detail": f"{result} · played by {pilot} · {plural(len(game.seats), 'player')}"})
     return points
 
@@ -102,6 +102,14 @@ def prey(matchups: list) -> dict | None:
     better record for us), or None if it hasn't beaten any."""
     beaten = [m for m in matchups if m["wins"]]
     return max(beaten, key=lambda m: (m["wins"], -m["losses"]), default=None)
+
+
+def deck_games(tracker, deck_key: tuple) -> list:
+    """[(game, seat)] — the games a deck was played in, newest first, with
+    the seat that played it."""
+    key_of = deck_key_function(tracker)
+    return [(game, seat) for game in tracker.games_sorted()
+            for seat in game.seats if key_of(seat) == deck_key]
 
 
 def deck_pilots(tracker, deck_key: tuple) -> list:

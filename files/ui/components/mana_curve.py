@@ -5,17 +5,18 @@ the deck detail header (see deck_stats.mana_curve for the counting).
 One series, so one color and no legend (the title under it names it); counts and
 axis labels are in text colors, not the bar color; 4px rounded bar tops
 anchored square to the baseline; 2px gaps; hover shows a tooltip.
+Clicking a bar's column sends bar_clicked with its index (the last: "N+").
 """
 
-from PySide6.QtCore import Qt, QRectF, QPointF
+from PySide6.QtCore import Qt, QRectF, QPointF, Signal
 from PySide6.QtGui import QPainter, QColor, QPainterPath, QFont
 from PySide6.QtWidgets import QWidget, QToolTip
 
 from core.text_format import plural
 from ui import theme
 
-BAR_COLOR = QColor(theme.ACCENT)        # app accent
-BAR_HOVER_COLOR = QColor("#f5c46a")  # same as the accent buttons' hover
+BAR_COLOR = QColor(theme.PRIMARY)        # app main color
+BAR_HOVER_COLOR = QColor(theme.PRIMARY_HOVER)  # same as the buttons' hover
 TEXT_COLOR = QColor(theme.TEXT)
 MUTED_COLOR = QColor(theme.MUTED)
 BASELINE_COLOR = QColor(theme.BORDER)
@@ -25,16 +26,18 @@ BAR_GAP = 2
 MAX_BAR_WIDTH = 28
 COUNT_HEIGHT = 14   # room above the tallest bar for its count
 AXIS_HEIGHT = 16    # mana value labels below the baseline
-TITLE_HEIGHT = 18   # title, under the axis labels
 
 
 class ManaCurveChart(QWidget):
+    bar_clicked = Signal(int)  # a bar's column was clicked: its index (mana value; the last is "N+")
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self._counts = []   # cards per mana value; last bucket is "N+"
         self._hovered = None
         self.setMouseTracking(True)
-        self.setFixedSize(280, 120)
+        self.setCursor(Qt.PointingHandCursor)  # bars are clickable (bar_clicked)
+        self.setFixedSize(280, 102)  # untitled — DeckStatsRow puts the title above
 
     def set_counts(self, counts: list[int]):
         """counts[i] = nonland cards with mana value i; the last entry
@@ -46,7 +49,7 @@ class ManaCurveChart(QWidget):
     # ---------------------------------------------------------- geometry
 
     def _baseline(self) -> float:
-        return self.height() - TITLE_HEIGHT - AXIS_HEIGHT
+        return self.height() - AXIS_HEIGHT
 
     def _label(self, i: int) -> str:
         return f"{i}+" if i == len(self._counts) - 1 else str(i)
@@ -74,14 +77,6 @@ class ManaCurveChart(QWidget):
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
-
-        title_font = QFont(self.font())
-        title_font.setPointSize(9)
-        title_font.setBold(True)
-        painter.setFont(title_font)
-        painter.setPen(TEXT_COLOR)
-        painter.drawText(QRectF(0, self.height() - TITLE_HEIGHT, self.width(), TITLE_HEIGHT),
-                         Qt.AlignHCenter | Qt.AlignBottom, "Mana curve")
 
         baseline = self._baseline()
         painter.setPen(BASELINE_COLOR)
@@ -120,6 +115,14 @@ class ManaCurveChart(QWidget):
         value = f"mana value {self._label(i)}"
         QToolTip.showText(event.globalPosition().toPoint(),
                           f"{plural(count, 'card')} with {value}", self)
+
+    def mousePressEvent(self, event):
+        n = len(self._counts)
+        if event.button() == Qt.LeftButton and n:
+            i = min(n - 1, max(0, int(event.position().x() / (self.width() / n))))
+            if self._counts[i]:
+                self.bar_clicked.emit(i)
+        super().mousePressEvent(event)
 
     def leaveEvent(self, event):
         self._hovered = None

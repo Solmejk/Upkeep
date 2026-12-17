@@ -22,14 +22,14 @@ CHIP_STYLE = f"""
 QPushButton {{
     background-color: {theme.SURFACE};
     color: {theme.TEXT};
-    border: 1px solid #3a3a3a;
+    border: 1px solid {theme.OUTLINE};
     border-radius: 12px;
     padding: 3px 10px;
 }}
-QPushButton:hover {{ border-color: {theme.ACCENT}; }}
+QPushButton:hover {{ border-color: {theme.PRIMARY}; }}
 """
-OWN_CHIP_STYLE = CHIP_STYLE.replace(f"color: {theme.TEXT};", f"color: {theme.ACCENT};").replace(
-    "border: 1px solid #3a3a3a;", f"border: 1px solid {theme.ACCENT};")
+OWN_CHIP_STYLE = CHIP_STYLE.replace(f"color: {theme.TEXT};", f"color: {theme.PRIMARY};").replace(
+    f"border: 1px solid {theme.OUTLINE};", f"border: 1px solid {theme.PRIMARY};")
 
 
 class TagDialog(QDialog):

@@ -6,6 +6,7 @@ MainWindow drives. See models/user.py for what a "user" actually loads.
 
 from models.user import User
 from models.collection import Collection
+from models import price_history, value_history
 
 class MTGApp:
     def __init__(self, username=None):
@@ -24,6 +25,16 @@ class MTGApp:
         Moxfield is sync.py's job."""
         self._user = User(username)
         self._user.load()
+        self._catch_up_history()
+
+    def _catch_up_history(self):
+        """Brings the saved price histories up to date with what was just
+        loaded: the collection becomes the value chart's first point if it
+        has none yet, and a new Scryfall price day gets its per-card row
+        (both no-ops otherwise). Kept here, not in a screen, so drawing the
+        UI never writes data."""
+        value_history.seed_if_empty(self.username, self.collection.cards)
+        price_history.record_saved_prices()
 
     def set_user(self, user: User):
         """Swaps in an already-loaded User object directly, bypassing

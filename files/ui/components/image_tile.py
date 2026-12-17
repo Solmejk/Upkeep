@@ -9,7 +9,7 @@ import html
 
 from PySide6.QtCore import Qt, Signal, QRectF
 from PySide6.QtGui import QPixmap, QPainter, QPainterPath, QColor, QImage, QLinearGradient
-from PySide6.QtWidgets import QWidget, QVBoxLayout
+from PySide6.QtWidgets import QLabel, QWidget, QVBoxLayout
 
 from ui.image_loader import ImageLoader
 from ui.components.clickable_label import ClickableLabel
@@ -87,7 +87,8 @@ class ImageTile(QWidget):
     ImageLoader — call request_image_load() to kick it off.
     """
     
-    clicked = Signal(object)
+    clicked = Signal(object)  # the tile was clicked: its payload
+    hovered = Signal(object)  # the mouse moved onto the tile: its payload (e.g. a CardPreview)
     
     def __init__(
         self,
@@ -116,8 +117,6 @@ class ImageTile(QWidget):
         self.payload = payload
         self._image_url = image_url
         self._cache_name = cache_name
-        self._width = width
-        self._height = height
         self._radius = radius  # the tile's (and its hover border's) outer corner radius
         # the image itself, inside the border (see BORDER)
         self._img_w = width - 2 * BORDER
@@ -170,6 +169,17 @@ class ImageTile(QWidget):
         
         layout.addWidget(self._image_label)
         layout.addWidget(caption_label)
+
+    def set_hover(self, on: bool):
+        """on=False: no hover border (clicks still emit clicked; the cursor
+        is the caller's to set)."""
+        if not on:
+            self._image_label.setStyleSheet(self._image_label.styleSheet()
+                                            + " QLabel#imageTilePicture:hover { border: 2px solid transparent; }")
+
+    def enterEvent(self, event):
+        self.hovered.emit(self.payload)
+        super().enterEvent(event)
 
     def _tinted(self, pixmap: QPixmap) -> QPixmap:
         """Apply the status color as a translucent wash, matching the
@@ -226,3 +236,20 @@ class ImageTile(QWidget):
     # Backward-compat: old call sites may still use load_image()
     def load_image(self):
         self.request_image_load()
+
+
+def picture_tile(image_url: str, cache_name: str, payload=None, width: int = 180, height: int = 252,
+                 radius: int = 8, hover: bool = True) -> ImageTile:
+    """An ImageTile that is just the picture (no caption, no room kept for
+    one) — e.g. a commander's card beside its deck's info. clicked emits
+    payload. hover: False for no hover border — when the picture
+    isn't a thing of its own to click (e.g. inside a card that highlights
+    as a whole). Starts loading the image."""
+    tile = ImageTile(image_url, cache_name, "", payload, width=width, height=height, radius=radius)
+    if not hover:
+        tile.set_hover(False)
+    for caption in tile.findChildren(QLabel, "imageTileCaption"):
+        caption.hide()
+    tile.setFixedHeight(height)
+    tile.request_image_load()
+    return tile

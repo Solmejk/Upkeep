@@ -1,36 +1,64 @@
-"""SettingsScreen: the cache-clearing controls (per-category toggles +
-a Clear button, emitting clear_cache_requested for MainWindow to act
-on), a Sync log sub-page showing when Moxfield was last synced
-(read from sync_log.py's text file), a Search syntax sub-page (the
-guide in ui/search_help.py), and an Updates card (ui/update_flow.py).
+"""SettingsScreen: a top bar, then the settings in four titled columns —
+Moxfield (access, Sync with last-synced times, import from an export),
+Cards (Tagger, Tag synergy, custom card images, the Search syntax guide), App
+(Updates with the version, Logs) and Storage (the Cache card's switch per
+clear_cache category, emitting clear_cache_requested for MainWindow;
+Reset Upkeep, emitting reset_requested). Sub-pages (Sync log, Search
+syntax, All tags, Custom card images) have a top bar with Back.
 """
+
+import re
 
 from PySide6.QtCore import QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
+    QWidget, QVBoxLayout, QGridLayout, QLabel, QLineEdit, QMessageBox,
     QStackedWidget, QPlainTextEdit, QTextBrowser, QScrollArea,
 )
 
 from services import moxfield
 from core import paths
+from core import progress
 from core import sync_log
-from ui.components.section_card import SectionCard, add_page_header
+from core.text_format import day, day_time, number
+from models import tag_synergy
+from ui.background import run_in_background
+from ui.components.page_bar import TopBar
+from ui.components.section_card import SECTION_WIDTH, SectionCard
+from ui.flow_layout import FlowLayout
 from ui.components.artist_proofs_panel import ArtistProofsPanel
 from ui.components.tag_manager import TagManagerPanel
 from ui.search_help import SEARCH_HELP_HTML
 from ui.components.toggle_switch import ToggleSwitch
 from ui.update_flow import version_label
+from ui import theme
 
 SYNC_KINDS = ("Collection", "Prices", "Decks", "Profile")
+_ISO_DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")  # a date in the sync log
+# the Cache card's switches: clear_cache.CATEGORIES name -> label
+CACHE_CATEGORIES = {
+    "collection": "Collection",
+    "prices": "Prices",
+    "decks": "Decks",
+    "profile": "Profile (logs you out)",
+    "images": "Images",
+    "sets": "Set lists",
+    "saved": "Saved decks",
+    "sync_log": "Sync log",
+    "updates": "Downloaded updates",
+    "synergy": "Synergy downloads",
+}
+GROUP_SPACING = 28  # between the columns of sections (and their rows, when they wrap)
+SECTION_SPACING = 16  # between the sections in a column
 
 
 class SettingsScreen(QWidget):
     """User settings: cache controls, plus the Sync log and Search
     syntax sub-pages."""
 
-    clear_cache_requested = Signal(list)  # list of strings: "collection", "decks", "profile", "images"
+    clear_cache_requested = Signal(list)  # clear_cache.CATEGORIES names (CACHE_CATEGORIES)
+    reset_requested = Signal()  # Reset Upkeep (confirmed): delete the cache and all your data
     proofs_changed = Signal()  # artist proofs added / changed / removed
     refresh_requested = Signal()  # "Refresh all" (Sync section): profile, collection, prices, decks
     refresh_prices_requested = Signal()  # "Refresh prices" (Sync section): Scryfall only
@@ -38,6 +66,7 @@ class SettingsScreen(QWidget):
     check_updates_requested = Signal()  # Updates → Check for updates
     install_update_requested = Signal()  # Updates → Update to vX (shown once one is found)
     tagger_requested = Signal()  # Tagger → Start tagging
+    synergy_changed = Signal()  # Tag synergy → Calculate finished: new links saved
 
     def __init__(self, app=None):
         """Builds the main settings page and its sub-pages (Sync log,
@@ -45,6 +74,7 @@ class SettingsScreen(QWidget):
         super().__init__()
         self.app = app
         self._refreshing = False
+        self._tasks = []  # background work kept alive (run_in_background)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -63,32 +93,69 @@ class SettingsScreen(QWidget):
         self._pages.addWidget(self._tags_page)
 
     def _build_main_page(self) -> QWidget:
-        """The top-level settings page: title + sections."""
+        """The top-level settings page: a top bar, then the sections in
+        titled columns side by side (wrapping in a narrow window)."""
         page = QWidget()
         outer = QVBoxLayout(page)
-        outer.setContentsMargins(40, 30, 40, 40)
-        outer.setSpacing(20)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        outer.addWidget(TopBar("Settings"))
 
-        # Header
-        title = QLabel("Settings")
-        title.setObjectName("screenTitle")
-        outer.addWidget(title)
-
-        for section in (self._build_sync_log_section(), self._build_moxfield_access_section(),
-                        self._build_import_section(), self._build_cache_section(),
-                        self._build_search_help_section(), self._build_tagger_section(),
-                        self._build_proofs_section(),
-                        self._build_updates_section(), self._build_logs_section()):
-            outer.addWidget(section)  # SectionCards: fixed height, the page scrolls
-
-        outer.addStretch()
+        groups = QWidget()
+        groups.setObjectName("popoutBlock")  # transparent
+        flow = FlowLayout(groups, margin=0, spacing=GROUP_SPACING)
+        flow.setContentsMargins(40, 24, 40, 40)
+        # in the order you'd need them: connect to Moxfield, your cards,
+        # the app itself, then clearing / resetting (the risky part) last
+        flow.addWidget(self._group("Moxfield", (
+            self._build_moxfield_access_section(), self._build_sync_log_section(),
+            self._build_import_section())))
+        flow.addWidget(self._group("Cards", (
+            self._build_tagger_section(), self._build_synergy_section(), self._build_proofs_section(),
+            self._build_search_help_section())))
+        flow.addWidget(self._group("App", (
+            self._build_updates_section(), self._build_logs_section())))
+        flow.addWidget(self._group("Storage", (
+            self._build_cache_section(), self._build_reset_section())))
 
         # Scrollable — the sections don't all fit in a short window
         scroll = QScrollArea()
         scroll.setObjectName("decksScroll")  # transparent, borderless
         scroll.setWidgetResizable(True)
-        scroll.setWidget(page)
-        return scroll
+        scroll.setWidget(groups)
+        outer.addWidget(scroll, 1)
+        return page
+
+    @staticmethod
+    def _group(title: str, sections) -> QWidget:
+        """A column: a small title, then its SectionCards stacked."""
+        column = QWidget()
+        column.setObjectName("popoutBlock")  # transparent
+        column.setFixedWidth(SECTION_WIDTH)
+        layout = QVBoxLayout(column)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(SECTION_SPACING)
+        heading = QLabel(title.upper())
+        heading.setObjectName("settingsGroupTitle")
+        layout.addWidget(heading)
+        for section in sections:
+            layout.addWidget(section)  # SectionCards: fixed height
+        layout.addStretch()
+        return column
+
+    def _sub_page(self, title: str) -> tuple[QWidget, QVBoxLayout]:
+        """A sub-page: a top bar with Back (to the main page) and its
+        title, then a body layout for its content."""
+        page = QWidget()
+        outer = QVBoxLayout(page)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        outer.addWidget(TopBar(title, on_back=lambda: self._pages.setCurrentWidget(self._main_page)))
+        body = QVBoxLayout()
+        body.setContentsMargins(40, 20, 40, 40)
+        body.setSpacing(16)
+        outer.addLayout(body, 1)
+        return page, body
 
     def _build_sync_log_section(self) -> QWidget:
         """The "Sync" card on the main page: Refresh all (everything from
@@ -97,13 +164,24 @@ class SettingsScreen(QWidget):
             "Sync",
             "Refresh all fetches your profile, collection and decks from Moxfield, and your "
             "collection's prices from Scryfall. Refresh prices only asks Scryfall — your cards "
-            "stay as last synced or imported. The log shows when each was last synced.")
+            "stay as last synced or imported.")
+        self._last_synced = QLabel()
+        self._last_synced.setObjectName("settingsLabel")
+        self._last_synced.setWordWrap(True)
+        section.body.addWidget(self._last_synced)
+        self._refresh_last_synced()
         section.add_button("View log", self._show_log_page, secondary=True)
         self._refresh_prices_btn = section.add_button("Refresh prices", self.refresh_prices_requested.emit,
                                                       secondary=True)
         self._refresh_all_btn = section.add_button("Refresh all", self.refresh_requested.emit)
         self._update_refresh_button()
         return section
+
+    def _refresh_last_synced(self):
+        """The Sync card's "Last synced" lines, one per kind."""
+        self._last_synced.setText("<br>".join(
+            f"{kind}: <span style='color:{theme.MUTED}'>{day_time(sync_log.last_success(kind) or 'never')}</span>"
+            for kind in SYNC_KINDS))
 
     def _build_import_section(self) -> QWidget:
         """The "Import from Moxfield export" card: the backup for when
@@ -189,6 +267,7 @@ class SettingsScreen(QWidget):
     def showEvent(self, event):
         super().showEvent(event)
         self._update_refresh_button()
+        self._refresh_last_synced()
 
     def _build_logs_section(self) -> QWidget:
         """The "Logs" card: where session_log.py writes, and a button to
@@ -206,8 +285,11 @@ class SettingsScreen(QWidget):
         work, via the two signals)."""
         section = SectionCard(
             "Updates",
-            f"You're running Upkeep {version_label()}. New versions come from the GitHub "
-            "releases page; Upkeep checks for one every time it starts.")
+            "New versions come from the GitHub releases page; Upkeep checks for one every time "
+            "it starts.")
+        version = QLabel(f"Version <b>{version_label()}</b>")
+        version.setObjectName("settingsLabel")
+        section.body.insertWidget(1, version)  # under the title, above the description
         self._update_status = QLabel("Not checked yet.")
         self._update_status.setObjectName("settingsLabel")
         self._update_status.setWordWrap(True)
@@ -236,13 +318,51 @@ class SettingsScreen(QWidget):
         section.add_button("Start tagging", self.tagger_requested.emit)
         return section
 
+    def _build_synergy_section(self) -> QWidget:
+        """The "Tag synergy" card: when the links were last calculated, and
+        Calculate (in the background, progress in the sidebar)."""
+        section = SectionCard(
+            "Tag synergy",
+            "Measures which of your tags go together in real decks — every precon plus your own "
+            "Moxfield decks (they count extra) — for the cards Home suggests beside the commander of the day. Downloads "
+            "Scryfall's card texts and MTGJSON's precons the first time (about 430 MB), then "
+            "takes under a minute.")
+        self._synergy_status = QLabel()
+        self._synergy_status.setObjectName("settingsLabel")
+        self._synergy_status.setWordWrap(True)
+        section.body.addWidget(self._synergy_status)
+        self._synergy_btn = section.add_button("Calculate", self._on_calculate_synergy)
+        self._update_synergy_status()
+        return section
+
+    def _update_synergy_status(self, text: str | None = None):
+        if text is None:
+            info = tag_synergy.summary()
+            text = (f"Last calculated <b>{day(info['made'])}</b>: {info['links']} links between "
+                    f"{info['tags']} tags, from {number(info['decks'])} decks"
+                    if info else "Not calculated yet.")
+        self._synergy_status.setText(text)
+
+    def _on_calculate_synergy(self):
+        """Runs logic.tag_synergy.calculate on a background thread."""
+        self._synergy_btn.setEnabled(False)
+        self._update_synergy_status("Calculating… (see the sidebar)")
+        run_in_background(_calculate_synergy, self._tasks,
+                          self._on_synergy_finished, self._on_synergy_failed)
+
+    def _on_synergy_finished(self, _result=None):
+        self._synergy_btn.setEnabled(True)
+        self._update_synergy_status()
+        self.synergy_changed.emit()
+
+    def _on_synergy_failed(self, error=None):
+        self._synergy_btn.setEnabled(True)
+        self._update_synergy_status()
+        QMessageBox.warning(self, "Tag synergy", f"Calculating tag synergy failed:\n{error}")
+
     def _build_tags_page(self) -> QWidget:
         """The All tags sub-page: back button + TagManagerPanel."""
-        page = QWidget()
-        outer = QVBoxLayout(page)
-        outer.setContentsMargins(40, 30, 40, 40)
-        outer.setSpacing(16)
-        add_page_header(outer, "All tags", lambda: self._pages.setCurrentWidget(self._main_page))
+        page, outer = self._sub_page("All tags")
         outer.addWidget(TagManagerPanel(self.app), 1)
         return page
 
@@ -258,12 +378,7 @@ class SettingsScreen(QWidget):
 
     def _build_proofs_page(self) -> QWidget:
         """The Artist proofs sub-page: back button + ArtistProofsPanel."""
-        page = QWidget()
-        outer = QVBoxLayout(page)
-        outer.setContentsMargins(40, 30, 40, 40)
-        outer.setSpacing(16)
-
-        add_page_header(outer, "Custom card images", lambda: self._pages.setCurrentWidget(self._main_page))
+        page, outer = self._sub_page("Custom card images")
 
         self.proofs_panel = ArtistProofsPanel(self.app)
         self.proofs_panel.proofs_changed.connect(self.proofs_changed.emit)
@@ -282,12 +397,7 @@ class SettingsScreen(QWidget):
 
     def _build_search_help_page(self) -> QWidget:
         """The Search syntax sub-page: back button + the guide."""
-        page = QWidget()
-        outer = QVBoxLayout(page)
-        outer.setContentsMargins(40, 30, 40, 40)
-        outer.setSpacing(16)
-
-        add_page_header(outer, "Search syntax", lambda: self._pages.setCurrentWidget(self._main_page))
+        page, outer = self._sub_page("Search syntax")
 
         guide = QTextBrowser()
         guide.setObjectName("searchHelp")
@@ -301,12 +411,7 @@ class SettingsScreen(QWidget):
         """The Sync log sub-page: back button, last-synced summary, and
         the full log (newest first). Filled in by _show_log_page each
         time it's opened, so it's never stale."""
-        page = QWidget()
-        outer = QVBoxLayout(page)
-        outer.setContentsMargins(40, 30, 40, 40)
-        outer.setSpacing(16)
-
-        add_page_header(outer, "Sync log", lambda: self._pages.setCurrentWidget(self._main_page))
+        page, outer = self._sub_page("Sync log")
 
         self._last_synced_label = QLabel()
         self._last_synced_label.setObjectName("settingsLabel")
@@ -325,56 +430,116 @@ class SettingsScreen(QWidget):
         rows = []
         for kind in SYNC_KINDS:
             when = sync_log.last_success(kind) or "never"
-            rows.append(f"<b>{kind}:</b> {when}")
+            rows.append(f"<b>{kind}:</b> {day_time(when)}")
         self._last_synced_label.setText("Last synced — " + " · ".join(rows))
 
         lines = sync_log.read_lines()
         self._log_text.setPlainText(
-            "\n".join(reversed(lines)) if lines else "No syncs recorded yet."
+            "\n".join(_log_line(line) for line in reversed(lines)) if lines else "No syncs recorded yet."
         )
         self._pages.setCurrentWidget(self._log_page)
 
     def _build_cache_section(self) -> QWidget:
-        """Builds the "Cache" card: a toggle per category plus a "Clear
-        selected" button. Returns the assembled section widget."""
+        """The "Cache" card: a switch per cache category (all off to start),
+        two to a row, Select all, and Clear selected (after a confirm)."""
         section = SectionCard(
-            "Cache", "Choose what to clear. Cleared data will be re-fetched on next app launch.")
-        self._collection_toggle = self._toggle_row(section.body, "Collection")
-        self._decks_toggle = self._toggle_row(section.body, "Decks")
-        self._profile_toggle = self._toggle_row(section.body, "Profile")
-        self._images_toggle = self._toggle_row(section.body, "Images")
-        section.add_button("Clear selected", self._on_clear_clicked)
+            "Cache",
+            "Pick what to clear. Collection, prices, decks, profile, images and sets are fetched "
+            "again from Moxfield and Scryfall (synergy downloads on the next Calculate); saved decks, archive "
+            "flags and the sync log are gone.")
+        grid = QGridLayout()
+        grid.setContentsMargins(0, 4, 0, 4)
+        grid.setHorizontalSpacing(28)
+        grid.setVerticalSpacing(10)
+        self._cache_toggles = {}
+        for i, (name, label) in enumerate(CACHE_CATEGORIES.items()):
+            row, col = divmod(i, 2)
+            text = QLabel(label)
+            text.setObjectName("settingsLabel")
+            toggle = ToggleSwitch(checked=False)
+            toggle.toggled.connect(self._update_clear_button)
+            grid.addWidget(text, row, col * 2)
+            grid.addWidget(toggle, row, col * 2 + 1)
+            self._cache_toggles[name] = toggle
+        grid.setColumnStretch(0, 1)
+        grid.setColumnStretch(2, 1)
+        section.body.addLayout(grid)
+        self._select_all_btn = section.add_button("Select all", self._on_select_all, secondary=True)
+        self._clear_btn = section.add_button("Clear selected", self._on_clear_clicked)
+        self._update_clear_button()
         return section
 
-    def _toggle_row(self, parent_layout: QVBoxLayout, label: str) -> ToggleSwitch:
-        """Adds one "label ... toggle" row to `parent_layout` (checked by
-        default) and returns the toggle so the caller can read its state
-        later."""
-        row_layout = QHBoxLayout()
-        row_layout.setContentsMargins(0, 0, 0, 0)
+    def _selected_cache(self) -> list[str]:
+        return [name for name, toggle in self._cache_toggles.items() if toggle.isChecked()]
 
-        lbl = QLabel(label)
-        lbl.setObjectName("settingsLabel")
-        row_layout.addWidget(lbl)
-        row_layout.addStretch()
+    def _update_clear_button(self, *_):
+        """Clear selected only with something selected; Select all flips to
+        Select none once everything is."""
+        selected = self._selected_cache()
+        self._clear_btn.setEnabled(bool(selected))
+        everything = len(selected) == len(self._cache_toggles)
+        self._select_all_btn.setText("Select none" if everything else "Select all")
 
-        toggle = ToggleSwitch(checked=True)
-        row_layout.addWidget(toggle)
-
-        parent_layout.addLayout(row_layout)  # ← addLayout, not addWidget
-        return toggle
+    def _on_select_all(self):
+        on = len(self._selected_cache()) < len(self._cache_toggles)
+        for toggle in self._cache_toggles.values():
+            toggle.setChecked(on)
+        self._update_clear_button()
 
     def _on_clear_clicked(self):
-        """Slot for "Clear selected": collects the checked categories and
-        emits clear_cache_requested with them (no-op if none are checked)."""
-        targets = []
-        if self._collection_toggle.isChecked():
-            targets.append("collection")
-        if self._decks_toggle.isChecked():
-            targets.append("decks")
-        if self._profile_toggle.isChecked():
-            targets.append("profile")
-        if self._images_toggle.isChecked():
-            targets.append("images")
-        if targets:
-            self.clear_cache_requested.emit(targets)
+        """Slot for "Clear selected": confirms, then emits
+        clear_cache_requested with the selected categories and switches
+        them off again."""
+        targets = self._selected_cache()
+        if not targets:
+            return
+        names = ", ".join(CACHE_CATEGORIES[t] for t in targets)
+        reply = QMessageBox.question(self, "Clear cache", f"Clear {names}?")
+        if reply != QMessageBox.Yes:
+            return
+        self.clear_cache_requested.emit(targets)
+        for toggle in self._cache_toggles.values():
+            toggle.setChecked(False)
+        self._update_clear_button()
+        self._refresh_last_synced()
+
+    def _build_reset_section(self) -> QWidget:
+        """The "Reset Upkeep" card: delete everything, after a warning."""
+        section = SectionCard(
+            "Reset Upkeep",
+            "Deletes everything Upkeep keeps: the whole cache and all your own data — tags, game "
+            "tracker, purchases, custom card images, showcases, price history, token printings and "
+            "the saved Moxfield access. Upkeep then closes, and starts like the first time.")
+        button = section.add_button("Reset everything…", self._on_reset_clicked)
+        button.setObjectName("dangerButton")
+        return section
+
+    def _on_reset_clicked(self):
+        box = QMessageBox(QMessageBox.Warning, "Reset Upkeep",
+                          "Delete all of Upkeep's data, including your tags, games, purchases and "
+                          "custom images? This can't be undone.", parent=self)
+        reset = box.addButton("Reset everything", QMessageBox.DestructiveRole)
+        box.addButton(QMessageBox.Cancel)
+        box.setDefaultButton(QMessageBox.Cancel)
+        box.exec()
+        if box.clickedButton() is reset:
+            self.reset_requested.emit()
+
+
+def _calculate_synergy():
+    """Background: the tag synergy calculation, reporting into the sidebar."""
+    from logic import tag_synergy as synergy  # numpy etc. only when it's used
+    with progress.stage("Tag synergy") as stage:
+        def report(text, done, total):
+            stage.name = text.split("…")[0]  # "Downloading cards… 34 MB" -> "Downloading cards"
+            if total > 100_000:  # a download, in bytes: count MB
+                stage.name += " (MB)"
+                done, total = done // 1_000_000, total // 1_000_000
+            stage.update(done, total)
+        return synergy.calculate(report=report)
+
+
+def _log_line(line: str) -> str:
+    """A sync log line for display: every date in it as day() shows it
+    (the log itself keeps them ISO, YYYY-MM-DD)."""
+    return _ISO_DATE.sub(lambda m: day(m.group(0)), line)

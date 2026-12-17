@@ -3,17 +3,17 @@
 import time
 
 from conftest import make_entry
-from core import cache_io, paths
+from core import paths
 from logic import set_completion
 from models.card import copies_of
 
 SETS = {
     "fin": {"code": "fin", "name": "Final Fantasy", "type": "expansion", "released": "2025-06-13",
-            "count": 598, "printed": 309, "digital": False},
+            "count": 598, "printed": 309, "digital": False, "icon": "https://svgs.scryfall.io/sets/fin.svg"},
     "cmd": {"code": "cmd", "name": "Commander", "type": "commander", "released": "2011-06-17",
-            "count": 318, "printed": 0, "digital": False},
+            "count": 318, "printed": 0, "digital": False, "icon": ""},
     "mtga": {"code": "mtga", "name": "Arena", "type": "alchemy", "released": "2020-01-01",
-             "count": 50, "printed": 0, "digital": True},
+             "count": 50, "printed": 0, "digital": True, "icon": ""},
 }
 
 
@@ -62,6 +62,16 @@ def test_needs_fetch(monkeypatch):
     new = copies_of([make_entry("A", set_code="zzz")])
     assert not set_completion.needs_fetch(SETS, now - 3600, new)  # fetched today: wait
     assert set_completion.needs_fetch(SETS, now - set_completion.MISSING_RETRY - 1, new)
+    # a list cached before set symbols were kept: fetched again once
+    old = {code: {k: v for k, v in s.items() if k != "icon"} for code, s in SETS.items()}
+    assert set_completion.needs_fetch(old, now - 3600, cards)
+
+
+def test_icon_url_without_cache_buster():
+    compact = set_completion._compact({"code": "fin", "icon_svg_uri": "https://svgs.scryfall.io/sets/fin.svg?1749441600"})
+    assert compact["icon"] == "https://svgs.scryfall.io/sets/fin.svg"
+    rows = _by_code(set_completion.progress([], SETS))
+    assert rows["fin"].icon_url == "https://svgs.scryfall.io/sets/fin.svg"
 
 
 def test_fetch_merges_mtgjson_base_sizes(monkeypatch, tmp_path):

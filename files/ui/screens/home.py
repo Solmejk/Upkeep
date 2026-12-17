@@ -1,135 +1,49 @@
-"""HomeScreen: the app's landing page — a welcome message, your Game
-Tracker summary (Elo, best deck with its commander's art), the commander
-of the day (a legendary creature you own, new each day) and the
-showcases. (Collection numbers live on the Collection screen; the full
-Moxfield refresh on Settings: Sync → Refresh all.)
+"""HomeScreen: the app's landing page — a welcome message, the
+collection's value over time (a line chart) and the commander of the day:
+a legendary creature you own, new each day, beside the cards you own that
+go best with it by tag synergy (logic.commander_synergy; the links come
+from Settings → Cards → Tag synergy). The showcases are kept for later
+but not shown (see the note in HomeScreen.__init__). Collection numbers
+live on the Collection screen; the full Moxfield refresh on Settings.
 """
 
 import datetime
-import html
-from urllib.parse import quote
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QFrame
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
-from logic import daily_commander
 from app import MTGApp
-from core.text_format import plural
-from models import game_tracker as gt
+from core.text_format import euro, plural
+from logic import commander_synergy, daily_commander
+from models import card_tags, tag_synergy, value_history
 from ui.components.clickable_label import ClickableLabel
-from ui.components.image_tile import ImageTile
-from ui.theme import elo_color
-from ui.components.showcase_panel import ShowcasePanel
-from ui import theme
+from ui.components.image_tile import picture_tile
+from ui.components.line_chart import LineChart
+from ui.components.section_card import SectionCard
 from ui.layout_utils import clear_layout
 
-MUTED = theme.MUTED
-ART_W, ART_H = 180, 252  # the Home cards' card art
-CARD_MAX_W = 540  # each Home card (Game Tracker, commander of the day): art + a text column, no more
-# a card image by (fuzzy) name — for decks typed in by name, without a commander on file
-NAMED_IMAGE_URL = "https://api.scryfall.com/cards/named?format=image&version=normal&fuzzy={}"
+ART_W, ART_H = 180, 252  # the commander of the day's image
+TEXT_MAX_W = 300  # the commander's text column (rules text wraps here)
+PARTNERS = 3  # cards shown beside the commander of the day
+PARTNER_W, PARTNER_H = 150, 210  # their images
+VALUE_CHART_H = 320  # the collection value chart (full width)
 
 
-class _TrackerCard(QFrame):
-    """Your Game Tracker summary: commander art of your best deck, your Elo
-    and record, and that deck's stats. Re-read with refresh()."""
-
-    def __init__(self, home):
-        super().__init__()
-        self.setObjectName("settingsSection")
-        self._home = home
-        self._layout = QHBoxLayout(self)
-        self._layout.setContentsMargins(24, 22, 24, 22)
-        self._layout.setSpacing(28)
-
-    def refresh(self):
-        clear_layout(self._layout)
-
-        app = self._home.app
-        tracker = gt.GameTracker()
-        me = tracker.find_moxfield(app.username) if app.is_logged_in else None
-        stats = next((s for s in tracker.player_stats() if me and s.player.id == me.id), None)
-        if stats is None or not stats.games:
-            note = QLabel("Record games in the Game Tracker to see your Elo and best deck here.")
-            note.setObjectName("settingsDescription")
-            note.setWordWrap(True)
-            self._layout.addWidget(note)
-            return
-
-        decks = tracker.player_decks(me.id)
-        best = decks[0] if decks else None
-        if best is not None:
-            url, cache_name = self._commander_art(best)
-            art = ImageTile(url, cache_name, "", best.key, width=ART_W, height=ART_H, radius=8)
-            for caption in art.findChildren(QLabel, "imageTileCaption"):
-                caption.hide()
-            art.setToolTip("Click for the deck's stats")
-            art.clicked.connect(lambda key: self._home.deck_clicked.emit(key))
-            art.request_image_load()
-            self._layout.addWidget(art)
-
-        text = QVBoxLayout()
-        text.setSpacing(4)
-        heading = QLabel("Game Tracker")
-        heading.setObjectName("settingsSectionTitle")
-        text.addWidget(heading)
-
-        elo = ClickableLabel()
-        elo.clicked.connect(lambda: self._home.player_clicked.emit(me.id))
-        elo.setTextFormat(Qt.RichText)
-        elo.setText(f"<span style='font-size:44px; font-weight:bold; color:{elo_color(stats.elo)}'>"
-                    f"{stats.elo:.0f}</span> <span style='color:{MUTED}'>Elo</span>")
-        elo.setToolTip("Click for your stats and Elo chart")
-        text.addWidget(elo)
-        record = QLabel(f"{plural(stats.games, 'game')} · {plural(stats.wins, 'win')} · "
-                        f"{stats.win_rate * 100:.0f}% win rate")
-        record.setObjectName("settingsDescription")
-        text.addWidget(record)
-
-        if best is not None:
-            text.addSpacing(8)
-            deck = ClickableLabel()
-            deck.clicked.connect(lambda: self._home.deck_clicked.emit(best.key))
-            deck.setTextFormat(Qt.RichText)
-            deck.setWordWrap(True)
-            deck.setText(
-                f"<span style='color:{MUTED}'>Best deck</span><br>"
-                f"<b style='font-size:22px'>{html.escape(best.deck.name)}</b><br>"
-                f"<span style='color:{elo_color(best.elo)}'><b>{best.elo:.0f}</b></span>"
-                f"<span style='color:{MUTED}'> Elo · {best.win_rate * 100:.0f}% win rate · "
-                f"{plural(best.games, 'game')}</span>")
-            deck.setToolTip("Click for the deck's stats")
-            text.addWidget(deck)
-        text.addStretch()
-        self._layout.addLayout(text, 1)
-
-    def _commander_art(self, best: gt.DeckStats) -> tuple:
-        """(image url, cache name) for the deck's commander: from your deck
-        (Moxfield) when it's one of yours, else Scryfall by
-        the commander's / deck's name."""
-        deck = next((d for d in self._home.app.decks if best.deck.deck_id and d.deck_id == best.deck.deck_id), None)
-        if deck is not None:
-            if not deck.cards:
-                deck.load()  # cache read only — the commander isn't in the deck list stub
-            if deck.commander_art():
-                return deck.commander_art()
-        name = best.deck.commander or best.deck.name
-        return NAMED_IMAGE_URL.format(quote(name)), f"named_{name.lower().replace(' ', '_')}"
-
-
-class _CommanderOfTheDay(QFrame):
+class _CommanderOfTheDay(SectionCard):
     """A legendary creature from your collection, a new one each day
-    (daily_commander.pick). Hidden when you own none. Re-read with
-    refresh() — so it changes when Home is shown on a new day."""
+    (daily_commander.pick): its art, name, type line, rules text and copies
+    owned — and beside it the PARTNERS cards you own that go best with it
+    by tag synergy (logic.commander_synergy), each with the tag link that
+    picked it. Hidden when you own no legendary creature. refresh()
+    rebuilds it when the day changes."""
 
     def __init__(self, home):
-        super().__init__()
-        self.setObjectName("settingsSection")
+        super().__init__("Commander of the day", width=None)
         self._home = home
         self._shown = None  # (day, card name) on screen — rebuilt only when it changes
-        self._layout = QHBoxLayout(self)
-        self._layout.setContentsMargins(24, 22, 24, 22)
-        self._layout.setSpacing(28)
+        self._row = QHBoxLayout()
+        self._row.setSpacing(24)
+        self.body.addLayout(self._row)
 
     def refresh(self):
         entries = self._home.app.collection.cards
@@ -139,57 +53,121 @@ class _CommanderOfTheDay(QFrame):
         if key == self._shown:
             return
         self._shown = key
-        clear_layout(self._layout)
+        clear_layout(self._row)
         self.setVisible(entry is not None)
         if entry is None:
             return
 
         card = entry.printing
-        art = ImageTile(card.image_url, card.image_cache_name,
-                        "", entry, width=ART_W, height=ART_H, radius=8)
-        for caption in art.findChildren(QLabel, "imageTileCaption"):
-            caption.hide()
+        art = picture_tile(card.image_url, card.image_cache_name, entry, width=ART_W, height=ART_H)
         art.setToolTip("Click for the card")
         art.clicked.connect(self._home.card_clicked.emit)
-        art.request_image_load()
-        self._layout.addWidget(art)
+        # the commander and its text centred beside the (taller) partners
+        self._row.addWidget(art, 0, Qt.AlignVCenter)
+        self._row.addWidget(self._text_column(entry, entries), 0, Qt.AlignVCenter)
+        partners = self._partners_column(entry, entries)
+        if partners is not None:
+            self._row.addSpacing(16)
+            self._row.addWidget(partners, 0, Qt.AlignTop)
 
-        text = QVBoxLayout()
+    def _text_column(self, entry, entries) -> QWidget:
+        """Name, type line, rules text and copies owned."""
+        column = QWidget()
+        column.setObjectName("popoutBlock")  # transparent
+        column.setFixedWidth(TEXT_MAX_W)
+        text = QVBoxLayout(column)
+        text.setContentsMargins(0, 0, 0, 0)
         text.setSpacing(4)
-        heading = QLabel("Commander of the day")
-        heading.setObjectName("settingsSectionTitle")
-        text.addWidget(heading)
-
-        name = ClickableLabel()
-        name.clicked.connect(lambda: self._home.card_clicked.emit(entry))
-        name.setTextFormat(Qt.RichText)
+        name = ClickableLabel(entry.name)
+        name.setObjectName("headline")
         name.setWordWrap(True)
-        name.setText(f"<b style='font-size:26px'>{html.escape(entry.name)}</b>")
         name.setToolTip("Click for the card")
+        name.clicked.connect(lambda: self._home.card_clicked.emit(entry))
         text.addWidget(name)
 
-        details = [entry.printing.front_type.strip()]
+        card = entry.printing
         copies = daily_commander.copies_owned(entries, entry.name)
-        details.append(f"{plural(copies, 'copy', 'copies')} owned")
-        info = QLabel("<br>".join(html.escape(d) for d in details if d))
-        info.setTextFormat(Qt.RichText)
-        info.setWordWrap(True)
-        info.setObjectName("settingsDescription")
-        text.addWidget(info)
-        text.addStretch()
-        self._layout.addLayout(text, 1)
+        rows = (
+            (card.front_type.strip(), "settingsDescription"),
+            (card.face_field("oracle_text") or "", "bodyText"),  # the front face's rules text
+            (f"{plural(copies, 'copy', 'copies')} owned", "settingsDescription"),
+        )
+        for line, style in rows:
+            if line:
+                label = QLabel(line)
+                label.setObjectName(style)
+                label.setWordWrap(True)
+                text.addWidget(label)
+        return column
+
+    def _partners_column(self, entry, entries) -> QWidget | None:
+        """The best tag-synergy partners, each image with
+        its name and the link that picked it. A hint instead when the
+        commander has no tags; None without synergy data or partners."""
+        if not tag_synergy.available():
+            return None
+        column = QWidget()
+        column.setObjectName("popoutBlock")  # transparent
+        layout = QVBoxLayout(column)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
+        if not card_tags.tags_for(entry.name):
+            hint = QLabel("Tag this commander to see the cards you own\nthat go best with it.")
+            hint.setObjectName("settingsDescription")
+            layout.addWidget(hint)
+            return column
+        partners = commander_synergy.best_partners(entry, entries, PARTNERS)
+        if not partners:
+            return None
+
+        row = QHBoxLayout()
+        row.setSpacing(16)
+        for partner in partners:
+            row.addWidget(self._partner(partner), 0, Qt.AlignTop)
+        layout.addLayout(row)
+        return column
+
+    def _partner(self, partner) -> QWidget:
+        """One partner: its image (click: the card), name and why."""
+        box = QWidget()
+        box.setObjectName("popoutBlock")  # transparent
+        box.setFixedWidth(PARTNER_W)
+        layout = QVBoxLayout(box)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(4)
+        card = partner.copies.printing
+        tile = picture_tile(card.image_url, card.image_cache_name, partner.copies,
+                            width=PARTNER_W, height=PARTNER_H)
+        tile.setToolTip("Click for the card")
+        tile.clicked.connect(self._home.card_clicked.emit)
+        layout.addWidget(tile)
+        name = QLabel(partner.copies.name)
+        name.setObjectName("bodyText")
+        name.setWordWrap(True)
+        layout.addWidget(name)
+        mine, theirs = partner.reason
+        more = len(partner.links) - 1
+        # one line when it fits, wrapping only at spaces: a tag keeps its hyphens
+        # (non-breaking ones), so the column stays about as tall as the commander
+        def keep(tag): return tag.replace("-", "‑")
+        why = QLabel(f"{keep(mine)} → {keep(theirs)}" + (f" +{more}" if more else ""))
+        why.setObjectName("settingsDescription")
+        why.setWordWrap(True)
+        why.setToolTip("\n".join(
+            [f"Fits {len(partner.links)} of the commander's tags (tag synergy score {partner.score:.0f}):"]
+            + [f"{a} → {b}" for a, b in partner.links]))
+        layout.addWidget(why)
+        return box
 
 
 class HomeScreen(QWidget):
-    card_clicked = Signal(object)  # a card was clicked (showcase / commander of the day): its Copies
-    player_clicked = Signal(str)  # your Elo was clicked (your player id) — player popout
-    deck_clicked = Signal(object)  # your best deck was clicked (its key) — deck popout
+    card_clicked = Signal(object)  # a card was clicked (commander of the day, its partners): its Copies
 
     def __init__(self, app: MTGApp):
         """Builds and populates the screen from `app`'s current state —
         rebuilt from scratch (not updated in place) whenever the
         underlying data changes, see MainWindow._rebuild_data_screens.
-        The Game Tracker card re-reads its data each time Home is shown."""
+        The commander card checks for a new day each time Home is shown."""
         super().__init__()
         self.app = app
 
@@ -207,25 +185,40 @@ class HomeScreen(QWidget):
             hint.setObjectName("homeHint")
             layout.addWidget(hint)
 
-        # Game Tracker summary and the commander of the day, side by side
-        cards = QHBoxLayout()
-        cards.setSpacing(20)
-        self._tracker_card = _TrackerCard(self)
-        self._tracker_card.setMaximumWidth(CARD_MAX_W)
-        cards.addWidget(self._tracker_card, 1)
-        self._commander_card = _CommanderOfTheDay(self)
-        self._commander_card.setMaximumWidth(CARD_MAX_W)
-        cards.addWidget(self._commander_card, 1)
-        cards.addStretch()
-        layout.addLayout(cards)
+        if app.is_logged_in:
+            layout.addWidget(self._value_card(app))
 
-        # Showcases: the user's own picks from the collection
-        layout.addSpacing(12)
-        self.showcases = ShowcasePanel(app)
-        self.showcases.card_clicked.connect(self.card_clicked.emit)
-        layout.addWidget(self.showcases, 1)
+        # the commander of the day: only as wide as its contents
+        self._commander_card = _CommanderOfTheDay(self)
+        layout.addWidget(self._commander_card, 0, Qt.AlignLeft)
+        # Built now as well as on every show (a new day: a new commander):
+        # built only in showEvent, it would grow the window mid-show and
+        # Windows then drops the maximized size.
+        self._commander_card.refresh()
+
+        # KEPT FOR LATER, NOT IN USE: the showcases (ui/components/showcase_panel.py,
+        # models/showcases.py). To show them again, add here:
+        #     self.showcases = ShowcasePanel(app)
+        #     self.showcases.card_clicked.connect(self.card_clicked.emit)
+        #     layout.addWidget(self.showcases, 1)
+        # (and no addStretch below). Don't delete them in a cleanup.
+
+        layout.addStretch(1)  # keep everything at the top
 
     def showEvent(self, event):
         super().showEvent(event)
-        self._tracker_card.refresh()  # picks up games recorded since
         self._commander_card.refresh()  # a new day: a new commander
+
+    @staticmethod
+    def _value_card(app: MTGApp) -> SectionCard:
+        """"Collection value": today's total in € over its history — the
+        shared card (SectionCard) and line graph (LineChart)."""
+        card = SectionCard("Collection value", width=None)
+        total = QLabel(euro(value_history.collection_value(app.collection.cards)))
+        total.setObjectName("statValue")
+        card.body.addWidget(total)
+        chart = LineChart(value_history.load(app.username),
+                          empty_text="No value history yet — refresh the collection to add the first point.")
+        chart.setFixedHeight(VALUE_CHART_H)
+        card.body.addWidget(chart)
+        return card

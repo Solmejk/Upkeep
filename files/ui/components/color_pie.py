@@ -1,25 +1,43 @@
-"""ColorPie/ColorLegend: the doughnut chart and matching text legend on
-the Collection screen, showing the collection's mana-color breakdown.
+"""ColorPie/ColorLegend: a mana-color doughnut chart and its matching
+text legend — the collection's colors (Collection screen), a deck's color
+balance and mana production (deck page). Colors: theme.MANA_COLORS; the
+ring and each legend dot have a thin outline (theme.CHART_OUTLINE), so dark
+ones (Black) show on a dark page — none between the slices.
 """
 
-from PySide6.QtCore import Qt, QRectF
-from PySide6.QtGui import QPainter, QColor, QFont
+from PySide6.QtCore import Qt, QPointF, QRectF, Signal
+from PySide6.QtGui import QPainter, QPainterPath, QColor, QFont, QPen
 from PySide6.QtWidgets import QWidget
+from core.text_format import number, percent
 from ui import theme
 
-
-# Color mapping for MTG mana colors → display swatches
-COLOR_SWATCHES = {
-    "W": ("#f8e7b1", "White"),
-    "U": ("#5b9ad5", "Blue"),
-    "B": ("#2d2d2d", "Black"),
-    "R": ("#d96a5a", "Red"),
-    "G": ("#5a9e6e", "Green"),
-    "C": ("#a8a8a8", "Colorless"),
-}
+COLOR_NAMES = {"W": "White", "U": "Blue", "B": "Black", "R": "Red", "G": "Green", "C": "Colorless"}
+HOLE = 0.55  # the doughnut's hole, as a share of its width
+OUTLINE_WIDTH = 2.0
 
 
-class ColorPie(QWidget):
+def _swatch(key: str) -> tuple[str, str]:
+    """(color, label) for a mana color key ("W", ...); unknown keys muted."""
+    return theme.MANA_COLORS.get(key, theme.MUTED), COLOR_NAMES.get(key, key)
+
+
+def _outline() -> QPen:
+    pen = QPen(QColor(theme.CHART_OUTLINE), OUTLINE_WIDTH)
+    pen.setJoinStyle(Qt.RoundJoin)
+    return pen
+
+
+class _Clickable(QWidget):
+    """Sends clicked on a left click (whoever connects it shows a hand cursor)."""
+    clicked = Signal()
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self.clicked.emit()
+        super().mousePressEvent(event)
+
+
+class ColorPie(_Clickable):
     """Doughnut chart of MTG color distribution."""
 
     def __init__(self, parent=None):
@@ -35,10 +53,10 @@ class ColorPie(QWidget):
         self.update()
 
     def paintEvent(self, event):
-        """Draws one pie slice per nonzero color count, clockwise from 12
-        o'clock, then punches a hole in the middle to make it a doughnut.
-        Draws nothing (but still properly ends the painter) if there's no
-        data yet."""
+        """Draws one ring segment per nonzero color count,
+        clockwise from 12 o'clock (a real hole: whatever is behind the
+        widget shows through it). Draws nothing (but still properly ends
+        the painter) if there's no data yet."""
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
 
@@ -47,37 +65,37 @@ class ColorPie(QWidget):
             painter.end()
             return
 
-        # Square area centered in the widget
-        side = min(self.width(), self.height())
-        ring_x = (self.width() - side) // 2
-        ring_y = (self.height() - side) // 2
-        outer = QRectF(ring_x, ring_y, side, side)
+        # Square area centered in the widget, inset so the outline isn't clipped
+        side = min(self.width(), self.height()) - 2 * OUTLINE_WIDTH
+        center = QPointF(self.width() / 2, self.height() / 2)
+        outer = QRectF(center.x() - side / 2, center.y() - side / 2, side, side)
+        hole = QPainterPath()
+        hole.addEllipse(center, side * HOLE / 2, side * HOLE / 2)
 
-        # Draw arcs (clockwise from 12 o'clock, going around)
-        start_angle = 90 * 16  # Qt angles are in 1/16th degrees; 90*16 = top
+        # Ring segments, clockwise from 12 o'clock — no lines between them
+        painter.setPen(Qt.NoPen)
+        start = 90.0  # degrees; 90 = top
         for key, count in self._counts.items():
             if count == 0:
                 continue
-            color_hex, _ = COLOR_SWATCHES.get(key, (theme.MUTED, key))
-            span = -int(360 * 16 * (count / total))  # negative = clockwise
+            span = -360.0 * count / total  # negative = clockwise
+            segment = QPainterPath(center)
+            segment.arcTo(outer, start, span)
+            segment.closeSubpath()
+            painter.setBrush(QColor(_swatch(key)[0]))
+            painter.drawPath(segment.subtracted(hole))
+            start += span
 
-            painter.setPen(Qt.NoPen)
-            painter.setBrush(QColor(color_hex))
-            painter.drawPie(outer, start_angle, span)
-            start_angle += span
-
-        # Hollow out the center to make it a doughnut
-        hole_size = side * 0.55
-        hole_x = ring_x + (side - hole_size) / 2
-        hole_y = ring_y + (side - hole_size) / 2
-        painter.setBrush(QColor(theme.PAGE_BG))  # page background
-        painter.setPen(Qt.NoPen)
-        painter.drawEllipse(QRectF(hole_x, hole_y, hole_size, hole_size))
+        # One outline round the ring: its outer and inner edge
+        painter.setPen(_outline())
+        painter.setBrush(Qt.NoBrush)
+        painter.drawEllipse(outer)
+        painter.drawPath(hole)
 
         painter.end()
 
 
-class ColorLegend(QWidget):
+class ColorLegend(_Clickable):
     """Text legend matching the pie chart."""
 
     def __init__(self, parent=None, show_percent: bool = False):
@@ -106,18 +124,18 @@ class ColorLegend(QWidget):
         total = sum(self._counts.values())
         y = 4
         for key, count in self._counts.items():
-            color_hex, label = COLOR_SWATCHES.get(key, (theme.MUTED, key))
+            color_hex, label = _swatch(key)
 
-            # Swatch
-            painter.setPen(Qt.NoPen)
+            # Swatch (outlined like the pie's ring)
+            painter.setPen(_outline())
             painter.setBrush(QColor(color_hex))
-            painter.drawEllipse(QRectF(0, y + 2, 10, 10))
+            painter.drawEllipse(QRectF(1, y + 2, 10, 10))
 
             # Text
             painter.setPen(QColor(theme.TEXT))
-            text = f"{label}: {count}"
+            text = f"{label}: {number(count)}"
             if self._show_percent and total:
-                text += f" ({round(100 * count / total)}%)"
+                text += f" ({percent(100 * count / total)})"
             painter.drawText(18, y + 12, text)
             y += 20
 

@@ -19,13 +19,18 @@ from PySide6.QtWidgets import QApplication, QMessageBox, QProgressBar, QProgress
 
 from services import updater
 from ui.background import run_in_background
-from core.version import VERSION
+from core.version import VERSION, source_version
 
 NOTES_PREVIEW = 600  # characters of release notes shown in the update prompt
 
 
 def version_label(version: str = VERSION) -> str:
-    return f"v{version}" if updater.parse_version(version) else "a development build"
+    """"v1.3.3"; from source "v1.3.3 (development build)" — the latest
+    git tag — or just "development build" without one."""
+    if updater.parse_version(version):
+        return f"v{version}"
+    tag = source_version() if version == VERSION else ""
+    return f"v{tag} (development build)" if tag else "development build"
 
 
 class UpdateFlow(QObject):

@@ -35,6 +35,20 @@ def tinted_icon(path: Path, color: QColor | str, size: int = 16) -> QIcon:
     return QIcon(tinted_pixmap(path, color, size))
 
 
+def cross_icon(color: QColor | str = theme.TEXT, size: int = 14) -> QIcon:
+    """A drawn × (no asset needed) — e.g. clearing a search."""
+    pixmap = QPixmap(size, size)
+    pixmap.fill(Qt.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.Antialiasing)
+    painter.setPen(QPen(QColor(color), size * 0.14, Qt.SolidLine, Qt.RoundCap))
+    inset = size * 0.2
+    painter.drawLine(QPointF(inset, inset), QPointF(size - inset, size - inset))
+    painter.drawLine(QPointF(size - inset, inset), QPointF(inset, size - inset))
+    painter.end()
+    return QIcon(pixmap)
+
+
 def check_icon(color: QColor | str = theme.WIN, size: int = 18) -> QIcon:
     """A drawn checkmark (no asset needed) — e.g. a received purchase.
     color=None gives an empty icon of the same size, so rows with and
