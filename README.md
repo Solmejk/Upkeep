@@ -101,6 +101,11 @@ Track game results for your playgroup.
   - The gain is split across the opponents, so a 4-player win is worth about as much as a 1v1 win.
   - Draws change nothing.
   - Player Elo and deck Elo are tracked separately, and both are recalculated from all games, so editing an old game updates everything.
+- **Profile and phones** (Profile…, once Upkeep's server is online):
+  - Create a profile, optionally showing your Moxfield username, and the Upkeep Mobile life tracker can find you by name. Games recorded on a phone then arrive here by themselves.
+  - A phone asks once; its games wait until you approve it. **Guests** are profiles for friends without Upkeep. Hand one over when the friend makes their own profile, and the games follow.
+  - Games from phones count for a **global Elo**, shown next to the Elo from the games in this Upkeep. Correcting or deleting such a game does it for everyone who played.
+  - Your profile is protected by a secret key, stored encrypted like the Moxfield access. Keep a copy: it can't be recovered.
 
 ### Availability
 - **Availability Checker** (its own sidebar tab): paste any Moxfield deck link to see which cards you own and have free, which are already in another active deck, and which you're missing. Missing cards are priced, and the result can be exported.
@@ -173,6 +178,7 @@ files/
 │   ├── moxfield.py        every Moxfield request (user-agent, 1/s limit, pauses)
 │   ├── scryfall.py        every Scryfall request (search, prices, printings)
 │   ├── scryfall_prices.py, sync.py   refreshing from Moxfield / Scryfall
+│   ├── upkeep_server.py   every request to Upkeep's own server (profile, phones)
 │   └── updater.py, secret_store.py, rate_limit.py
 ├── importers/             files in and out
 │   ├── cardmarket.py      Cardmarket PDF → purchase (+ Moxfield export)
@@ -192,7 +198,7 @@ files/
 ├── models/                card.py (Printing, Copies: what a card is),
 │   │                      collection, decks, purchases, card tags,
 │   │                      value / price history, ...
-│   └── game_tracker/      data, store (GameTracker), elo, stats
+│   └── game_tracker/      data, store (GameTracker), elo, stats, shared (games from phones)
 └── ui/
     ├── main_window.py     builds the screens and wires them together
     ├── sidebar.py, theme.py, style.qss

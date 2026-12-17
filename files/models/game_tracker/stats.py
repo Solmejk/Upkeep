@@ -71,7 +71,7 @@ def deck_matchups(tracker, deck_key: tuple) -> list:
     latest = {}   # key -> (DeckRef, owner) — most recent version
     record = {}   # key -> [wins, losses]
     for game in tracker.games_sorted():  # newest first
-        keys = {key_of(s): s for s in game.seats}
+        keys = {key_of(s): s for s in game.seats if key_of(s) is not None}
         if deck_key not in keys:
             continue
         for key, seat in keys.items():
@@ -134,7 +134,8 @@ def player_decks(tracker, player_id: str) -> list:
 def deck_key_function(tracker):
     """seat -> the deck it counts for: owner + deck, and a typed-in
     name counts as the owner's linked deck of that name (e.g. games
-    recorded before the deck was picked from Moxfield)."""
+    recorded before the deck was picked from Moxfield). None: a seat
+    whose deck wasn't given (possible in games from a phone)."""
     linked = {}  # (owner, name) -> deck_key of a linked (non-custom) deck
     for game in tracker.games:
         for seat in game.seats:
@@ -142,6 +143,8 @@ def deck_key_function(tracker):
                 linked.setdefault((seat.owner_id, seat.deck.name.strip().lower()), seat.deck_key)
 
     def key_of(seat):
+        if not seat.deck.deck_id and not seat.deck.name.strip():
+            return None
         if not seat.deck.deck_id:
             return linked.get((seat.owner_id, seat.deck.name.strip().lower()), seat.deck_key)
         return seat.deck_key
@@ -154,7 +157,7 @@ def decks_owned_by(tracker, player_id: str) -> list:
     seen, decks = set(), []
     for game in tracker.games_sorted():
         for seat in game.seats:
-            if seat.owner_id == player_id and seat.deck.key not in seen:
+            if seat.owner_id == player_id and seat.deck.name and seat.deck.key not in seen:
                 seen.add(seat.deck.key)
                 decks.append(seat.deck)
     return decks
@@ -169,6 +172,8 @@ def deck_stats(tracker) -> list:
     for game in tracker.games_sorted():  # newest first: keeps the latest DeckRef
         for seat in game.seats:
             key = key_of(seat)
+            if key is None:
+                continue
             s = stats.get(key)
             if s is None:
                 s = stats[key] = DeckStats(tracker.players[seat.owner_id], seat.deck, key=key)

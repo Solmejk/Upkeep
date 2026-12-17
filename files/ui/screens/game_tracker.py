@@ -9,7 +9,11 @@ MainWindow's PlayerModal); clicking a deck opens its popout (deck_clicked
 -> TrackerDeckModal).
 Other players' Moxfield decks get their commander looked up once
 (_fetch_commanders), for the decks' commander pictures.
-Data: models.game_tracker; dialogs:
+With a profile on Upkeep's server (Profile…: ui.components.profile_dialog),
+games recorded on phones arrive by themselves, the tables get a Global
+column (Elo over everyone's games), and changing or deleting such a game
+does so for everyone who played.
+Data: models.game_tracker, models.profile; dialogs:
 ui.components.game_dialog (record / edit) and players_dialog (manage
 players).
 """
@@ -26,11 +30,13 @@ from PySide6.QtWidgets import (
 
 from core.text_format import day, percent, plural
 from models import game_tracker as gt
-from services import moxfield
+from models.profile import Profile
+from services import moxfield, upkeep_server
 from ui.background import run_in_background
 from ui.components.clickable_label import ClickableLabel
 from ui.components.game_dialog import GameDialog
 from ui.components.players_dialog import PlayersDialog
+from ui.components.profile_dialog import ProfileDialog
 from ui.components.page_bar import TopBar
 from ui.components.line_chart import LineChart
 from ui.components.titled import titled
@@ -79,6 +85,7 @@ class _GameRow(QFrame):
         players = screen.tracker.players
         head = f"<b>{html.escape(day(game.date))}</b>  <span style='color:{MUTED}'>· {plural(len(game.seats), 'player')}"
         head += " · no winner" if game.winner_id is None else ""
+        head += f" · from {html.escape(game.shared['phone'])}" if game.shared else ""
         head += "</span>"
         top = QLabel(head)
         top.setObjectName("settingsLabel")
@@ -102,7 +109,7 @@ class _GameRow(QFrame):
             else:
                 line.addSpacing(16)  # lines up with the winner's name after its ✓
                 line.addWidget(_name_label(label, TEXT, False, open_player(seat.player_id)))
-            deck = QLabel(f"— {seat.deck.name}" + (" ·" if seat.borrowed else ""))
+            deck = QLabel((f"— {seat.deck.name}" if seat.deck.name else "") + (" ·" if seat.borrowed else ""))
             deck.setStyleSheet(f"color: {MUTED}; background: transparent;")
             line.addWidget(deck)
             if seat.borrowed:  # e.g. "— Edgar Markov · Solmejk's"
@@ -148,6 +155,15 @@ def _name_cell(text: str, color: str = TEXT, tooltip: str = "") -> _SortItem:
     return _cell(text, text.lower(), color, Qt.AlignLeft, tooltip)
 
 
+def _global_cell(rating: dict | None) -> _SortItem:
+    """The Global column: the Elo over everyone's games (Profile.player_rating
+    / deck_rating), "–" for who isn't rated there."""
+    if rating is None:
+        return _cell("–", -1.0, MUTED, tooltip="No games with a profile on Upkeep's server")
+    return _cell(f"{rating['elo']:.0f}", float(rating["elo"]), theme.elo_color(rating["elo"]),
+                 tooltip=f"{plural(rating['games'], 'game')} recorded on phones")
+
+
 def _stats_table(headers: list) -> QTableWidget:
     """A themed, read-only, sortable stats table (style: QTableWidget#statsTable),
     sized to its columns (see GameTrackerScreen._fill_table)."""
@@ -176,9 +192,12 @@ class GameTrackerScreen(QWidget):
     player_clicked = Signal(str)  # a player's name was clicked (their id)
     deck_clicked = Signal(object)  # a deck in the Decks table was clicked (its DeckStats.key)
 
-    def __init__(self, app):
+    def __init__(self, app, profile_sync=None):
+        """profile_sync: ui.profile_sync.ProfileSync; None (or a build
+        without a server address) leaves everything about profiles out."""
         super().__init__()
         self.app = app
+        self._sync = profile_sync if profile_sync is not None and profile_sync.available else None
         self.tracker = gt.GameTracker()
         self._bg_tasks = []
         self._commanders_asked = set()  # deck ids looked up this session (found or not)
@@ -188,6 +207,12 @@ class GameTrackerScreen(QWidget):
         page.setSpacing(0)
 
         top_bar = TopBar("Game Tracker")
+        self._profile_btn = QPushButton("Profile…")
+        self._profile_btn.setObjectName("backButton")
+        self._profile_btn.setToolTip("Your profile for Upkeep's phone app: guests, phones and global Elo")
+        self._profile_btn.clicked.connect(self._open_profile)
+        self._profile_btn.setVisible(self._sync is not None)
+        top_bar.add(self._profile_btn)
         players_btn = QPushButton("Players…")
         players_btn.setObjectName("backButton")
         players_btn.clicked.connect(self._open_players)
@@ -201,6 +226,8 @@ class GameTrackerScreen(QWidget):
         outer.setContentsMargins(40, 24, 40, 30)
         outer.setSpacing(16)
         page.addLayout(outer, 1)
+
+        outer.addWidget(self._build_questions())
 
         # Top: my summary card, then my Elo over time (one point per game)
         top = QHBoxLayout()
@@ -245,7 +272,7 @@ class GameTrackerScreen(QWidget):
         players_title = QLabel("Players")
         players_title.setObjectName("settingsSectionTitle")
         right.addWidget(players_title)
-        self._players_table = _stats_table(["#", "Player", "Games", "Wins", "Win %", "Elo"])
+        self._players_table = _stats_table(["#", "Player", "Games", "Wins", "Win %", "Elo", "Global"])
         self._players_table.cellClicked.connect(lambda r, c: self._on_cell_clicked(self._players_table, r, c))
         right.addWidget(self._players_table, alignment=Qt.AlignLeft)  # spare width stays empty
 
@@ -253,7 +280,7 @@ class GameTrackerScreen(QWidget):
         decks_title = QLabel("Decks")
         decks_title.setObjectName("settingsSectionTitle")
         right.addWidget(decks_title)
-        self._decks_table = _stats_table(["#", "Deck", "Owner", "Games", "Win %", "Elo"])
+        self._decks_table = _stats_table(["#", "Deck", "Owner", "Games", "Win %", "Elo", "Global"])
         self._decks_table.cellClicked.connect(lambda r, c: self._on_cell_clicked(self._decks_table, r, c))
         right.addWidget(self._decks_table, alignment=Qt.AlignLeft)
         self._no_stats = QLabel("The tables fill in once games are recorded.")
@@ -265,7 +292,26 @@ class GameTrackerScreen(QWidget):
         body.addStretch(1)
 
         outer.addLayout(body, 1)
+        if self._sync is not None:
+            self._sync.changed.connect(self._on_synced)
         self.reload()
+
+    def _build_questions(self) -> QFrame:
+        """The bar that says a phone or a friend waits for an answer
+        (filled in and shown by reload)."""
+        self._questions = QFrame()
+        self._questions.setObjectName("settingsSection")
+        row = QHBoxLayout(self._questions)
+        row.setContentsMargins(20, 10, 14, 10)
+        self._questions_text = QLabel()
+        self._questions_text.setObjectName("settingsLabel")
+        self._questions_text.setWordWrap(True)
+        row.addWidget(self._questions_text, 1)
+        review = QPushButton("Review…")
+        review.clicked.connect(self._open_profile)
+        row.addWidget(review)
+        self._questions.hide()
+        return self._questions
 
     # --------------------------------------------------------- display
     def player_label(self, player: gt.Player) -> str:
@@ -275,6 +321,29 @@ class GameTrackerScreen(QWidget):
         """Re-reads from disk each time the tab opens (cheap, keeps it fresh)."""
         super().showEvent(event)
         self.reload()
+        if self._sync is not None:
+            self._sync.refresh_if_old()
+
+    def _on_synced(self):
+        if self.isVisible():  # else it's re-read when opened
+            self.reload()
+
+    def _show_questions(self):
+        """The bar and the Profile… button's count."""
+        waiting = self._profile.questions if self._sync is not None else 0
+        self._questions.setVisible(bool(waiting))
+        self._profile_btn.setText(f"Profile ({waiting})…" if waiting else "Profile…")
+        phones = [p for p in self._profile.phones if p["status"] == "pending"]
+        texts = []
+        if phones:
+            games = sum(p["waiting"] for p in phones)
+            names = ", ".join(p["name"] for p in phones)
+            texts.append(f"{names} {'wants' if len(phones) == 1 else 'want'} to record your games"
+                         + (f" ({plural(games, 'game')} waiting)" if games else "") + ".")
+        if self._profile.offers:
+            names = ", ".join(o["offered_by"] for o in self._profile.offers)
+            texts.append(f"{names} handed over games you played as a guest.")
+        self._questions_text.setText(html.escape(" ".join(texts)))
 
     # ------------------------------------------------- commanders (Moxfield)
     def _fetch_commanders(self):
@@ -305,6 +374,10 @@ class GameTrackerScreen(QWidget):
 
     def reload(self):
         self.tracker = gt.GameTracker()
+        self._profile = Profile()
+        self._show_questions()
+        for table in (self._players_table, self._decks_table):
+            table.setColumnHidden(table.columnCount() - 1, not (self._sync is not None and self._profile.exists))
         self._fill_players()
         self._fill_decks()
         self._match_widths()
@@ -396,6 +469,7 @@ class GameTrackerScreen(QWidget):
                 _cell(str(s.wins), s.wins),
                 _cell(percent(s.win_rate * 100), s.win_rate),
                 _cell(f"{s.elo:.0f}", s.elo, theme.elo_color(s.elo)),
+                _global_cell(self._profile.player_rating(s.player)),
             ])
         self._fill_table(self._players_table, rows)
 
@@ -412,6 +486,7 @@ class GameTrackerScreen(QWidget):
                 _cell(str(s.games), s.games),
                 _cell(percent(s.win_rate * 100), s.win_rate),
                 _cell(f"{s.elo:.0f}", s.elo, theme.elo_color(s.elo)),
+                _global_cell(self._profile.deck_rating(s)),
             ])
         self._fill_table(self._decks_table, rows)
 
@@ -421,8 +496,28 @@ class GameTrackerScreen(QWidget):
             self.reload()
 
     def edit_game(self, game_id: str):
-        if GameDialog(self, self.app, self.tracker, self.tracker.game(game_id)).exec():
+        game = self.tracker.game(game_id)
+        if game.shared and self._sync is None:
+            return  # no server to change it on
+        mine = next((p.id for p in self.tracker.players.values() if self._profile.id in p.server_ids), None)
+        dialog = GameDialog(self, self.app, self.tracker, game, my_player_id=mine)
+        if not dialog.exec():
+            return
+        if not game.shared:
             self.reload()
+        elif dialog.shared_change:
+            self._change_shared(lambda: upkeep_server.change_game(game_id, dialog.shared_change))
+
+    def _change_shared(self, action):
+        """Changes a game on the server, then fetches the result."""
+        self.setEnabled(False)
+
+        def done(_result, error):
+            self.setEnabled(True)
+            self._sync.refresh()
+            if error is not None:
+                QMessageBox.warning(self, "Change game", str(error))
+        self._sync.send(action, done)
 
     def game_menu(self, game_id: str, pos):
         menu = QMenu(self)
@@ -433,9 +528,20 @@ class GameTrackerScreen(QWidget):
             self.edit_game(game_id)
         elif picked is delete:
             game = self.tracker.game(game_id)
-            if QMessageBox.question(self, "Delete game", f"Delete the game from {day(game.date)}?") == QMessageBox.Yes:
+            text = f"Delete the game from {day(game.date)}?"
+            if game.shared:
+                text += "\nIt was recorded on a phone, so it is deleted for everyone who played."
+            if QMessageBox.question(self, "Delete game", text) != QMessageBox.Yes:
+                return
+            if game.shared:
+                self._change_shared(lambda: upkeep_server.delete_game(game_id))
+            else:
                 self.tracker.delete_game(game_id)
                 self.reload()
+
+    def _open_profile(self):
+        ProfileDialog(self, self.app, self._sync).exec()
+        self.reload()
 
     def _open_players(self):
         PlayersDialog(self, self.app, self.tracker).exec()

@@ -6,9 +6,14 @@ it was borrowed from), deck, winner button — plus the date and notes. Players 
 deck's owner — your own active (Moxfield) decks for you, a
 Moxfield player's public decks (fetched in the background, once per
 session), a guest's earlier decks — and also takes any typed-in name.
+
+A game from a phone (Game.shared) belongs to everyone who played: only the
+winner, the notes and your own deck can be changed. Saving then puts what
+changed in shared_change, for the screen to send to Upkeep's server.
 """
 
 import sys
+from dataclasses import asdict
 
 from PySide6.QtCore import Qt, QDate
 from PySide6.QtWidgets import (
@@ -53,12 +58,16 @@ class _SeatRow:
 
 
 class GameDialog(QDialog):
-    def __init__(self, parent, app, tracker: gt.GameTracker, game: gt.Game | None = None):
-        """game: the game to edit, or None to record a new one."""
+    def __init__(self, parent, app, tracker: gt.GameTracker, game: gt.Game | None = None,
+                 my_player_id: str | None = None):
+        """game: the game to edit, or None to record a new one.
+        my_player_id: the player with your profile (for a shared game)."""
         super().__init__(parent)
         self.app = app
         self.tracker = tracker
         self._game = game
+        self._shared = bool(game and game.shared)
+        self.shared_change = {}  # shared games: what to send (upkeep_server.change_game)
         self._rows: list[_SeatRow] = []
         self._bg_tasks = []  # keeps background tasks alive — see ui/background.py
         self._fetching = set()
@@ -68,6 +77,13 @@ class GameDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 20, 24, 20)
         layout.setSpacing(12)
+
+        if self._shared:
+            info = QLabel(f"Recorded on {game.shared['phone']}. You can correct the winner, the notes and your "
+                          "own deck; the change reaches everyone who played.")
+            info.setObjectName("settingsDescription")
+            info.setWordWrap(True)
+            layout.addWidget(info)
 
         date_row = QHBoxLayout()
         date_label = QLabel("Date")
@@ -139,6 +155,14 @@ class GameDialog(QDialog):
             for _ in range(DEFAULT_SEATS - 1):
                 self._add_seat()
             self._no_winner.setChecked(True)
+        if self._shared:
+            self._date.setEnabled(False)
+            self._add_btn.hide()
+            for seat, row in zip(game.seats, self._rows):
+                row.remove.hide()
+                row.player.setEnabled(False)
+                row.owner.setEnabled(False)
+                row.deck.setEnabled(seat.player_id == my_player_id)
 
     # ------------------------------------------------------------ players
     def _me(self) -> gt.Player | None:
@@ -345,7 +369,24 @@ class GameDialog(QDialog):
         return gt.DeckRef(text)
 
     # --------------------------------------------------------------- save
+    def _save_shared(self):
+        """Notes down what changed, in the server's terms (the phone's player ids)."""
+        for i, (seat, row) in enumerate(zip(self._game.seats, self._rows)):
+            if row.winner.isChecked() and seat.player_id != self._game.winner_id:
+                self.shared_change["winner_id"] = self._game.shared["players"][i]
+            deck = self._row_deck(row) or gt.DeckRef("")
+            if row.deck.isEnabled() and deck.key != seat.deck.key:
+                self.shared_change["deck"] = asdict(deck)
+        if self._no_winner.isChecked() and self._game.winner_id is not None:
+            self.shared_change["winner_id"] = None
+        if self._notes.text().strip() != self._game.notes:
+            self.shared_change["notes"] = self._notes.text()
+        self.accept()
+
     def _on_save(self):
+        if self._shared:
+            self._save_shared()
+            return
         seats = []
         for row in self._rows:
             player_id = row.player.currentData()

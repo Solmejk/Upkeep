@@ -44,6 +44,9 @@ class GameTracker:
         return next((p for p in self.players.values()
                      if p.kind == MOXFIELD and p.username.lower() == u), None)
 
+    def find_by_server_id(self, server_id: str) -> Player | None:
+        return next((p for p in self.players.values() if server_id in p.server_ids), None)
+
     def find_guest(self, name: str) -> Player | None:
         n = name.strip().lower()
         return next((p for p in self.players.values() if p.kind == GUEST and p.name.lower() == n), None)
@@ -136,6 +139,7 @@ class GameTracker:
                 game.winner_id = existing.id
         if not existing.nickname and guest.name.lower() != existing.username.lower():
             existing.nickname = guest.name
+        existing.server_ids += [i for i in guest.server_ids if i not in existing.server_ids]
         del self.players[guest.id]
         self.save()
         return existing

@@ -8,6 +8,7 @@ import html
 
 from core.text_format import percent, plural
 from models import game_tracker as gt
+from models.profile import Profile
 from ui.components.tracker_popout import TrackerPopout
 from ui.theme import MUTED, elo_color
 
@@ -30,7 +31,8 @@ class PlayerModal(TrackerPopout):
             sub = "Guest"
         if you:
             sub = f"You · {sub}"
-        self.show_stats(player.display_name, sub, stats, tracker.player_elo_history(player_id))
+        self.show_stats(player.display_name, sub, stats, tracker.player_elo_history(player_id),
+                        Profile().player_rating(player))
 
         decks = tracker.player_decks(player_id)
         rows = [[f"<b>{html.escape(d.deck.name)}</b>" if i == 0 else html.escape(d.deck.name),

@@ -34,6 +34,7 @@ from ui.components.export_modal import ExportModal
 from ui.components.player_modal import PlayerModal
 from ui.components.tracker_deck_modal import TrackerDeckModal
 from ui.background import run_in_background
+from ui.profile_sync import ProfileSync
 from ui.update_flow import UpdateFlow
 from core import clear_cache
 from core import paths
@@ -69,7 +70,8 @@ class MainWindow(QMainWindow):
         self.home_screen = self._new_home_screen()
         self.decks_screen = self._new_decks_screen()
         self.collection_screen = self._new_collection_screen()
-        self.game_tracker_screen = GameTrackerScreen(app)
+        self.profile_sync = ProfileSync(app, self)  # your profile on Upkeep's server, for games from phones
+        self.game_tracker_screen = GameTrackerScreen(app, self.profile_sync)
         self.availability_screen = AvailabilityScreen(app)
         self.other_apps_screen = OtherAppsScreen(app)
         self.settings_screen = SettingsScreen(app)
@@ -85,6 +87,10 @@ class MainWindow(QMainWindow):
         self._add_page("Settings",     self.settings_screen)
 
         self.stack.addWidget(self.deck_detail_screen)
+
+        self.profile_sync.changed.connect(self._show_profile_questions)
+        self._show_profile_questions()
+        self.profile_sync.start()
 
         self.sidebar.nav_changed.connect(self.stack.setCurrentIndex)
         self.sidebar.set_current(0)
@@ -175,6 +181,11 @@ class MainWindow(QMainWindow):
         both, since Sidebar.nav_changed drives stack.setCurrentIndex)."""
         self.sidebar.add_item(name)
         self.stack.addWidget(widget)
+
+    def _show_profile_questions(self):
+        """Phones (or friends) waiting for an answer: a count in the sidebar."""
+        waiting = self.profile_sync.profile.questions if self.profile_sync.available else 0
+        self.sidebar.set_badge(self.stack.indexOf(self.game_tracker_screen), "Game Tracker", waiting)
 
     # ------------------------------------------------- rebuilt screens
     # Home, Decks and Collection snapshot the app's data when they're built,

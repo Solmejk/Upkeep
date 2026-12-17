@@ -35,6 +35,8 @@ class Player:
     username: str = ""         # Moxfield players: their Moxfield username
     nickname: str = ""         # Moxfield players: shown instead of the username, if set
     created_at: str = field(default_factory=_now)
+    # who they are on Upkeep's server and on phones: profile and phone player ids (see shared.py)
+    server_ids: list = field(default_factory=list)
 
     @property
     def display_name(self) -> str:
@@ -55,7 +57,7 @@ class Player:
     def from_dict(d: dict) -> "Player":
         return Player(id=d["id"], kind=d["kind"], name=d.get("name", ""),
                       username=d.get("username", ""), nickname=d.get("nickname", ""),
-                      created_at=d.get("created_at", ""))
+                      created_at=d.get("created_at", ""), server_ids=list(d.get("server_ids") or []))
 
 
 @dataclass
@@ -114,6 +116,9 @@ class Game:
     winner_id: str | None = None
     notes: str = ""
     created_at: str = field(default_factory=_now)
+    # a game from a phone (see shared.py): {"phone": its name, "players": the
+    # phone's player id per seat}; {} for one recorded here
+    shared: dict = field(default_factory=dict)
 
     def seat_of(self, player_id: str) -> Seat | None:
         return next((s for s in self.seats if s.player_id == player_id), None)
@@ -122,7 +127,7 @@ class Game:
     def from_dict(d: dict) -> "Game":
         return Game(id=d["id"], date=d["date"], seats=[Seat.from_dict(s) for s in d["seats"]],
                     winner_id=d.get("winner_id"), notes=d.get("notes", ""),
-                    created_at=d.get("created_at", ""))
+                    created_at=d.get("created_at", ""), shared=dict(d.get("shared") or {}))
 
 
 @dataclass

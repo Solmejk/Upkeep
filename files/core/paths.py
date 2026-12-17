@@ -69,6 +69,8 @@ DECK_LANGUAGES_PATH = DATA_DIR / "deck_languages.json"  # confirmed card languag
 # Moxfield's private user-agent for Upkeep (secret: encrypted, see secret_store.py and moxfield.py)
 MOXFIELD_ACCESS_PATH = DATA_DIR / "moxfield_access.bin"
 MOXFIELD_PAUSE_PATH = DATA_DIR / "moxfield_pause.json"  # Moxfield requests paused until (after a 429 / 403)
+PROFILE_PATH = DATA_DIR / "profile.json"  # your profile on Upkeep's server, see models.profile
+PROFILE_KEY_PATH = DATA_DIR / "profile_key.bin"  # its key (secret: encrypted, see services.upkeep_server)
 SHOWCASES_PATH = DATA_DIR / "showcases.json"  # Home screen showcases
 CARD_TAGS_PATH = DATA_DIR / "card_tags.json"  # your tags per card name, see models.card_tags
 TAG_INFO_PATH = DATA_DIR / "tag_info.json"  # tag parents + descriptions, see models.card_tags

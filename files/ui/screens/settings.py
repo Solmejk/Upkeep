@@ -509,7 +509,7 @@ class SettingsScreen(QWidget):
             "Reset Upkeep",
             "Deletes everything Upkeep keeps: the whole cache and all your own data — tags, game "
             "tracker, purchases, custom card images, showcases, price history, token printings and "
-            "the saved Moxfield access. Upkeep then closes, and starts like the first time.")
+            "the saved Moxfield access and profile key. Upkeep then closes, and starts like the first time.")
         button = section.add_button("Reset everything…", self._on_reset_clicked)
         button.setObjectName("dangerButton")
         return section

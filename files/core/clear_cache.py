@@ -140,8 +140,9 @@ def reset_app():
     history, default token printings, Moxfield access…) — so the next
     start is like the first. The logs folder stays (this session writes
     to it)."""
-    from services import moxfield  # the access key may live in the system keychain
+    from services import moxfield, upkeep_server  # their keys may live in the system keychain
     moxfield.clear_user_agent()
+    upkeep_server.clear_key()
     clear_all()
     _remove(paths.DATA_DIR)
 

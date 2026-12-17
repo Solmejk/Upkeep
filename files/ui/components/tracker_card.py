@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout
 
 from core.text_format import plural
 from models import game_tracker as gt
+from models.profile import Profile
 from ui import theme
 from ui.components.clickable_label import ClickableLabel
 from ui.components.image_tile import ImageTile, picture_tile
@@ -102,10 +103,17 @@ class TrackerCard(QFrame):
         elo = ClickableLabel()
         elo.clicked.connect(lambda: self._home.player_clicked.emit(me.id))
         elo.setTextFormat(Qt.RichText)
-        elo.setText(f"<span style='font-size:44px; font-weight:bold; color:{elo_color(stats.elo)}'>"
-                    f"{stats.elo:.0f}</span> <span style='color:{MUTED}'>Elo</span>")
+        rating = Profile().player_rating(stats.player)
+        shown = rating["elo"] if rating else stats.elo  # the global Elo is the main one, once you have it
+        elo.setText(f"<span style='font-size:44px; font-weight:bold; color:{elo_color(shown)}'>"
+                    f"{shown:.0f}</span> <span style='color:{MUTED}'>{'global Elo' if rating else 'Elo'}</span>")
         elo.setToolTip("Click for your stats and Elo chart")
         text.addWidget(elo)
+        if rating:
+            own = QLabel(f"{stats.elo:.0f} from the games in this Upkeep")
+            own.setObjectName("settingsDescription")
+            own.setWordWrap(True)
+            text.addWidget(own)
         record = QLabel(f"{plural(stats.games, 'game')} · {plural(stats.wins, 'win')} · "
                         f"{stats.win_rate * 100:.0f}% win rate")
         record.setObjectName("settingsDescription")

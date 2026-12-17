@@ -188,6 +188,11 @@ class Sidebar(QWidget):
         page's index in MainWindow's stack)."""
         QListWidgetItem(label, self._list)
 
+    def set_badge(self, index: int, label: str, count: int):
+        """Shows "label (2)" on the nav row at `index` while something waits
+        for the user there; just the label at 0."""
+        self._list.item(index).setText(f"{label} ({count})" if count else label)
+
     def set_current(self, index: int):
         """Selects the nav row at `index`, switching the visible page."""
         self._list.setCurrentRow(index)

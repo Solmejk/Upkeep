@@ -7,7 +7,7 @@ winner change nothing. Ratings are always recomputed from every game in
 date order, so editing or deleting an old game is reflected correctly.
 
 key_of(seat) picks what is rated: the player (seat.player_id) or the
-deck (stats.deck_key_function).
+deck (stats.deck_key_function); None: not rated (a deck nobody named).
 """
 
 from .data import ELO_K, ELO_START, Game
@@ -21,7 +21,7 @@ def ratings(games: list, key_of, history: dict | None = None) -> dict:
     for game in sorted(games, key=lambda g: (g.date, g.created_at)):
         rate_game(game, key_of, result)
         if history is not None:
-            for key in dict.fromkeys(key_of(s) for s in game.seats):
+            for key in dict.fromkeys(key_of(s) for s in game.seats if key_of(s) is not None):
                 history.setdefault(key, []).append((game, result.get(key, ELO_START)))
     return result
 
@@ -29,9 +29,9 @@ def ratings(games: list, key_of, history: dict | None = None) -> dict:
 def rate_game(game: Game, key_of, ratings: dict):
     """Applies one game's Elo changes to `ratings` (in place)."""
     winner = game.seat_of(game.winner_id) if game.winner_id else None
-    if winner is None:
+    if winner is None or key_of(winner) is None:
         return
-    losers = [s for s in game.seats if s is not winner and key_of(s) != key_of(winner)]
+    losers = [s for s in game.seats if key_of(s) not in (None, key_of(winner))]
     if losers:
         w = key_of(winner)
         rw = ratings.get(w, ELO_START)

@@ -29,7 +29,7 @@ deleting an old game is reflected correctly.
 
 The package: data.py (the classes and constants), store.py (GameTracker:
 loading, saving, players and games), elo.py (ratings), stats.py
-(statistics). Import everything from here: `from models import
+(statistics), shared.py (games recorded on a phone). Import everything from here: `from models import
 game_tracker as gt`.
 """
 
@@ -39,6 +39,7 @@ from .data import (
     DECK_CUSTOM, DECK_LOCAL, DECK_MOXFIELD, ELO_K, ELO_START, FILE_VERSION, GUEST, MAX_PLAYERS,
     MIN_PLAYERS, MOXFIELD, DeckRef, DeckStats, Game, GameTrackerError, Player, PlayerStats, Seat,
 )
+from .shared import receive, release
 from .stats import nemesis, prey
 from .store import GameTracker
 
@@ -46,7 +47,7 @@ __all__ = [
     "DECK_CUSTOM", "DECK_LOCAL", "DECK_MOXFIELD", "ELO_K", "ELO_START", "FILE_VERSION", "GUEST",
     "MAX_PLAYERS", "MIN_PLAYERS", "MOXFIELD", "DeckRef", "DeckStats", "Game", "GameTracker",
     "GameTrackerError", "Player", "PlayerStats", "Seat", "fetch_moxfield_commander", "fetch_moxfield_decks",
-    "nemesis", "prey",
+    "nemesis", "prey", "receive", "release",
 ]
 
 

@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from core.text_format import day, percent, plural
 from models import game_tracker as gt
+from models.profile import Profile
 from ui.components.tracker_card import commander_tile, has_commander_art
 from ui.components.tracker_popout import TrackerPopout
 from ui.layout_utils import clear_layout
@@ -109,7 +110,8 @@ class TrackerDeckModal(TrackerPopout):
         sub = owner
         if stats.deck.commander and stats.deck.commander != stats.deck.name:
             sub += f" · {html.escape(stats.deck.commander)}"
-        self.show_stats(stats.deck.name, sub, stats, tracker.deck_elo_history(deck_key))
+        self.show_stats(stats.deck.name, sub, stats, tracker.deck_elo_history(deck_key),
+                        Profile().deck_rating(stats))
         art = None
         if has_commander_art(self._app, stats.deck):
             art = commander_tile(self._app, stats.deck, deck_key, ART_W, ART_H,
@@ -135,7 +137,7 @@ class TrackerDeckModal(TrackerPopout):
         if it was borrowed) and won / lost."""
         rows = []
         for game, seat in tracker.deck_games(deck_key)[:RECENT_GAMES]:
-            others = [s.deck.name for s in game.seats if s is not seat]
+            others = [s.deck.name or "unknown deck" for s in game.seats if s is not seat]
             text = f"<span style='color:{MUTED}'>{day(game.date)}</span> &nbsp;vs {html.escape(', '.join(others))}"
             if seat.player_id != owner.id:
                 text += f" <span style='color:{MUTED}'>· played by {html.escape(label(tracker.players[seat.player_id]))}</span>"

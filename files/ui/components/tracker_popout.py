@@ -29,6 +29,14 @@ ELO_FONT_PX = 30  # the Elo under the title (the tiles' values: 20px)
 CLOSE_ICON_SIZE = 14
 
 
+def global_elo_html(rating: dict | None) -> str:
+    """" · 1516 global" after an Elo, "" without a rating (models.profile)."""
+    if rating is None:
+        return ""
+    return (f" <span style='color:{MUTED}'>·</span> <b style='font-size:18px; color:{elo_color(rating['elo'])}'>"
+            f"{rating['elo']:.0f}</b> <span style='color:{MUTED}'>global</span>")
+
+
 class StatTile(QFrame):
     """A stat tile: big value, small label under it."""
 
@@ -170,14 +178,15 @@ class TrackerPopout(OverlayModal):
         if widget is not None:
             self._art_slot.addWidget(widget, 0, Qt.AlignTop)
 
-    def show_stats(self, title: str, subtitle: str, stats, history: list):
+    def show_stats(self, title: str, subtitle: str, stats, history: list, rating: dict | None = None):
         """Fills the shared top: stats has elo / games / wins / win_rate
-        (PlayerStats or DeckStats); history: the Elo chart's points."""
+        (PlayerStats or DeckStats); history: the Elo chart's points.
+        rating: the global one (models.profile), shown after the Elo."""
         self._name.setText(html.escape(title))
         self._sub.setText(subtitle)
         self._elo.setText(f"<span style='font-size:{ELO_FONT_PX}px; font-weight:bold; "
                           f"color:{elo_color(stats.elo)}'>{stats.elo:.0f}</span>"
-                          f" <span style='color:{MUTED}'>Elo</span>")
+                          f" <span style='color:{MUTED}'>Elo</span>" + global_elo_html(rating))
         self._games.set(str(stats.games))
         self._wins.set(str(stats.wins))
         self._rate.set(percent(stats.win_rate * 100) if stats.games else "–")
