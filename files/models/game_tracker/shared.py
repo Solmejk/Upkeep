@@ -89,7 +89,7 @@ def _player_in(tracker, phone_id: str, account: dict | None, name: str, taken: s
         return not account or not any(i.startswith(ACCOUNT) and i not in theirs for i in player.server_ids)
 
     # their profile, and the guests they were before they had it
-    theirs = [account["id"], *account["was"]] if account else []
+    theirs = [account["id"], *account.get("was", [])] if account else []
 
     name = (account["name"] if account else name).strip() or "Player"
     moxfield = account["moxfield"] if account else ""

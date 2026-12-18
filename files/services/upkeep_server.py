@@ -144,8 +144,7 @@ def set_password(current: str, new: str):
 
 def fetch_news(since: int, decks: list | None = None) -> dict:
     """Everything that may have changed: the games after `since` (the last
-    "next"), your account, guests, phones, signed-in devices and the global
-    ratings. decks:
+    "next"), your account, phones, signed-in devices and the global ratings. decks:
     sent first (send_decks), if given."""
     if decks is not None:
         send_decks(decks)
@@ -155,7 +154,7 @@ def fetch_news(since: int, decks: list | None = None) -> dict:
         games += page["games"]
         since, more = page["next"], page["more"]
     return {"games": games, "next": since, "me": _as_me("GET", "/me"), "ratings": _as_me("GET", "/me/ratings"),
-            "decks_sent": decks, **_as_me("GET", "/me/guests"), **_as_me("GET", "/me/hubs"),
+            "decks_sent": decks, **_as_me("GET", "/me/hubs"),
             **_as_me("GET", "/me/sessions")}
 
 
@@ -178,45 +177,6 @@ def update_profile(**change):
 
 def delete_profile():
     _as_me("DELETE", "/me")
-
-
-def add_guest(name: str, moxfield: str = "") -> dict:
-    """moxfield: the friend's Moxfield username, shown with the guest."""
-    return _as_me("POST", "/me/guests", {"name": name, "moxfield": moxfield})
-
-
-def rename_guest(guest_id: str, name: str):
-    _as_me("PATCH", f"/me/guests/{guest_id}", {"name": name})
-
-
-def set_guest_moxfield(guest_id: str, moxfield: str):
-    _as_me("PATCH", f"/me/guests/{guest_id}", {"moxfield": moxfield})
-
-
-def send_guest_decks(guest_id: str, decks: list):
-    """A guest's decks (as send_decks), offered for them on your phones."""
-    _as_me("PUT", f"/me/guests/{guest_id}/decks", {"decks": decks})
-
-
-def delete_guest(guest_id: str):
-    _as_me("DELETE", f"/me/guests/{guest_id}")
-
-
-def offer_guest(guest_id: str, profile_name: str):
-    """Hands the guest to a friend's own profile, if they accept."""
-    _as_me("PUT", f"/me/guests/{guest_id}/offer", {"name": profile_name})
-
-
-def take_back_offer(guest_id: str):
-    _as_me("DELETE", f"/me/guests/{guest_id}/offer")
-
-
-def accept_offer(guest_id: str):
-    _as_me("POST", f"/me/offers/{guest_id}/accept")
-
-
-def decline_offer(guest_id: str):
-    _as_me("DELETE", f"/me/offers/{guest_id}")
 
 
 def approve_phone(phone_id: str):

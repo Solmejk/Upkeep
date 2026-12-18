@@ -1,5 +1,5 @@
 """Your Upkeep account on Upkeep's server, as last heard from it: who you
-are, your guests, the phones that record games for you, the devices signed
+are, the phones that record games for you, the devices signed
 in to the account and the global ratings. Saved
 as data/profile.json, so it shows without a connection; the games go into
 the Game Tracker (models.game_tracker.receive). The secret key is kept
@@ -53,39 +53,14 @@ class Profile:
         return self._data.get("next", 0)
 
     @property
-    def guests(self) -> list:
-        """[{"id", "name", "moxfield", "offered_to" (a profile's name or None)}]"""
-        return self._data.get("guests", [])
-
-    @staticmethod
-    def guest_player(guest: dict, tracker) -> gt.Player | None:
-        """The Game Tracker player a guest is, if they're linked."""
-        return tracker.find_by_server_id(guest["id"])
-
-    def guest_decks(self, guest_id: str) -> list | None:
-        """The decks last sent for a guest, None if none were."""
-        return self._data.get("guest_decks", {}).get(guest_id)
-
-    def sent_guest_decks(self, guest_id: str, decks: list):
-        sent = {g: d for g, d in self._data.get("guest_decks", {}).items()
-                if any(guest["id"] == g for guest in self.guests)}  # deleted guests are dropped
-        self._data["guest_decks"] = {**sent, guest_id: decks}
-        self._save()
-
-    @property
-    def offers(self) -> list:
-        """Guests that friends say are you: [{"id", "name", "offered_by", "games"}]"""
-        return self._data.get("offers", [])
-
-    @property
     def phones(self) -> list:
         """[{"id", "name", "status", "waiting" (games), "examples": [{"date", "players"}]}]"""
         return self._data.get("hubs", [])
 
     @property
     def questions(self) -> int:
-        """How many phones and offers wait for your answer."""
-        return sum(phone["status"] == "pending" for phone in self.phones) + len(self.offers)
+        """How many phones wait for your answer."""
+        return sum(phone["status"] == "pending" for phone in self.phones)
 
     def start(self, me: dict):
         """A profile was made or signed in to ({"id", "name", "moxfield"})."""
@@ -101,10 +76,9 @@ class Profile:
         this is cut short, they're simply fetched again."""
         if news["games"]:
             gt.receive(gt.GameTracker(), news["games"], news["me"]["id"], my_username)
-        kept = ("next", "guests", "offers", "hubs", "ratings", "sessions")
+        kept = ("next", "hubs", "ratings", "sessions")
         decks = news["decks_sent"] if news.get("decks_sent") is not None else self._data.get("decks_sent")
         self._data = {**news["me"], **{k: news[k] for k in kept if k in news}, "decks_sent": decks,
-                      "guest_decks": self._data.get("guest_decks", {}),
                       "players_sent": self._data.get("players_sent")}
         self._save()
 
@@ -158,10 +132,3 @@ class Profile:
                  and not (r["deck_id"] and stats.deck.deck_id)]
         return next(iter(same + named), None)
 
-
-def guest_deck_list(decks: list) -> list:
-    """A friend's public Moxfield decks ([DeckRef], gt.fetch_moxfield_decks)
-    as the server takes them, by name, at most MAX_SENT_DECKS."""
-    listed = [{"name": d.name, "deck_id": d.deck_id, "commander": d.commander, "colors": sorted(d.colors or [])}
-              for d in sorted(decks, key=lambda d: d.name.lower()) if d.name and d.deck_id]
-    return listed[:MAX_SENT_DECKS]

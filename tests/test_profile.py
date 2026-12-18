@@ -159,9 +159,9 @@ def test_news_is_saved_and_gives_global_ratings(data):
     profile.start({"id": ME, "name": "Ann", "moxfield": ""})
     news = {
         "games": [game(("player-a", "Ann", ANN, "Elves"), ("player-b", "Bob", None))], "next": 7,
-        "me": {"id": ME, "name": "Ann", "moxfield": ""}, "guests": [],
-        "offers": [{"id": "account-g", "name": "A", "offered_by": "Bob", "games": 3}],
-        "hubs": [{"id": "h", "name": "P", "status": "pending", "waiting": 0, "examples": []}],
+        "me": {"id": ME, "name": "Ann", "moxfield": ""},
+        "hubs": [{"id": "h", "name": "P", "status": "pending", "waiting": 0, "examples": []},
+                 {"id": "h2", "name": "Q", "status": "pending", "waiting": 2, "examples": []}],
         "ratings": {"players": [{"id": ME, "name": "Ann", "elo": 1516.0, "games": 1, "wins": 1}],
                     "decks": [{"owner_id": ME, "source": "custom", "deck_id": "", "name": "elves", "elo": 1510.0,
                                "games": 1, "wins": 1}]}}
@@ -198,7 +198,7 @@ def test_requests(data, monkeypatch):
         since = int(url.split("since=")[1]) if "since" in url else 0
         if "/me/games" in url:
             return _Answer(200, {"games": [{"id": since}], "next": since + 1, "more": since < 2})
-        return _Answer(200, {"guests": [], "offers": []} if "guests" in url else {"hubs": []} if "hubs" in url else {})
+        return _Answer(200, {"hubs": []} if "hubs" in url else {})
     monkeypatch.setattr(upkeep_server.requests, "request", answer)
 
     with pytest.raises(upkeep_server.ServerError):
@@ -239,14 +239,14 @@ def test_failures_say_what_to_do(data, monkeypatch):
     upkeep_server.set_key("ab" * 32)
     monkeypatch.setattr(upkeep_server.requests, "request", lambda *a, **k: _Answer(409, {"error": "That name is taken"}))
     with pytest.raises(upkeep_server.ServerError, match="That name is taken") as e:
-        upkeep_server.add_guest("Bob")
+        upkeep_server.update_profile(name="Bob")
     assert e.value.status == 409
 
     def offline(*_a, **_k):
         raise upkeep_server.requests.ConnectionError("no")
     monkeypatch.setattr(upkeep_server.requests, "request", offline)
     with pytest.raises(upkeep_server.ServerError, match="can't be reached") as e:
-        upkeep_server.add_guest("Bob")
+        upkeep_server.update_profile(name="Bob")
     assert e.value.status == 0
     with pytest.raises(ValueError):
         upkeep_server.set_key("nonsense")
@@ -274,52 +274,6 @@ def test_active_decks_are_sent_once(data):
     assert Profile().decks_to_send(decks) is None  # unchanged: not sent again
     decks.pop(1)
     assert len(Profile().decks_to_send(decks)) == 1
-
-
-def test_a_linked_guest_shares_their_moxfield_decks_and_their_games_count_for_them(data, monkeypatch):
-    from models.profile import guest_deck_list
-    from ui import profile_sync
-
-    tracker = gt.GameTracker()
-    gus = tracker.add_moxfield("gusmox")
-    gus.server_ids.append("account-gus")  # linked in Profile → Guests
-    tracker.save()
-    guest = {"id": "account-gus", "name": "Gus", "moxfield": "", "offered_to": None}
-    profile = Profile()
-    profile.start({"id": ME, "name": "Ann", "moxfield": ""})
-    profile.take_in({"games": [], "next": 0, "me": {"id": ME, "name": "Ann", "moxfield": ""}, "guests": [guest],
-                     "offers": [], "hubs": [], "ratings": {}}, None)
-    assert Profile.guest_player(guest, gt.GameTracker()).username == "gusmox"
-
-    public = [gt.DeckRef("zombies", gt.DECK_MOXFIELD, "z1", colors=["B"]),
-              gt.DeckRef("Goblins", gt.DECK_MOXFIELD, "g1", colors=["R"])]
-    assert guest_deck_list(public) == [{"name": "Goblins", "deck_id": "g1", "commander": "", "colors": ["R"]},
-                                       {"name": "zombies", "deck_id": "z1", "commander": "", "colors": ["B"]}]
-    calls = []
-    monkeypatch.setattr(gt, "fetch_moxfield_decks", lambda username: public)
-    monkeypatch.setattr(upkeep_server, "set_guest_moxfield", lambda *a: calls.append(("label", *a)))
-    monkeypatch.setattr(upkeep_server, "send_guest_decks", lambda g, d: calls.append(("decks", g, len(d))))
-    guest_id, decks, relabelled, error = profile_sync._share_guest(guest, "gusmox", None)
-    assert (error, relabelled, calls) == (None, True, [("label", "account-gus", "gusmox"), ("decks", "account-gus", 2)])
-    profile.sent_guest_decks(guest_id, decks)
-    calls.clear()
-    profile_sync._share_guest({**guest, "moxfield": "gusmox"}, "gusmox", Profile().guest_decks(guest_id))
-    assert calls == []  # nothing changed: nothing sent
-
-    # Gus plays his Goblins at the table: the game comes in as his Moxfield deck
-    seat = {"player_id": "player-g", "account": account("gus", "Gus"), "deck_owner_id": "",
-            "deck": {"name": "Goblins", "source": "moxfield", "deck_id": "g1", "commander": "", "colors": ["R"]}}
-    change = game(("player-a", "Ann", ANN, "Elves"), ("player-g", "Gus", account("gus", "Gus")), winner=1)
-    change["seats"][1] = seat
-    profile.take_in({"games": [change], "next": 1, "me": {"id": ME, "name": "Ann", "moxfield": ""},
-                     "guests": [guest], "offers": [], "hubs": [],
-                     "ratings": {"decks": [{"owner_id": "account-gus", "source": "moxfield", "deck_id": "g1",
-                                            "name": "Goblins", "elo": 1516.0, "games": 1, "wins": 1}]}}, None)
-    tracker = gt.GameTracker()
-    goblins = next(s for s in tracker.deck_stats() if s.deck.deck_id == "g1")
-    assert goblins.owner.username == "gusmox" and goblins.wins == 1
-    assert Profile().deck_rating(goblins)["elo"] == 1516
-    assert Profile().guest_decks("account-gus") is not None  # kept through take_in
 
 
 def test_your_players_go_to_your_phone_and_come_back_as_themselves(data):

@@ -5,10 +5,9 @@ At the top, Moxfield: the username Upkeep loads your collection and decks
 from (on_moxfield starts that; without it the card is left out).
 Not signed in: sign in to your account, create one (linked to your Moxfield
 username if you like), or use a secret key from before passwords existed.
-Signed in: what friends say are your games (guests handed over to you), the
-phones that record games for you (approve / decline), your guest profiles,
-the account itself (name, Moxfield username, password, sign out, delete)
-and the devices signed in to it.
+Signed in: the account itself (name, Moxfield username, password, sign out, delete),
+the phones that record games for you (approve / decline) and the devices
+signed in to it.
 
 Every change is sent through ui.profile_sync.ProfileSync, which then
 fetches the result; the dialog redraws itself when that arrives.
@@ -23,7 +22,6 @@ from PySide6.QtWidgets import (
 )
 
 from core.text_format import day, plural
-from models import game_tracker as gt
 from services import upkeep_server
 from ui import theme
 from ui.components.section_card import SectionCard
@@ -98,8 +96,7 @@ class ProfileDialog(QDialog):
         elif error is not None and error.status == NO_KEY:
             cards += [self._lost_card()]
         else:
-            cards += [self._profile_card(), *([self._offers_card()] if profile.offers else []), self._phones_card(),
-                      self._guests_card(), self._devices_card()]
+            cards += [self._profile_card(), self._phones_card(), self._devices_card()]
         for card in cards:
             self._cards.addWidget(card)
         self._cards.addStretch()
@@ -233,17 +230,6 @@ class ProfileDialog(QDialog):
             self._sync.forget()
 
     # ------------------------------------------------------------- sections
-    def _offers_card(self) -> SectionCard:
-        card = self._card("Are these your games?",
-                          "Friends recorded games for you as a guest. Accept, and they become your own, with "
-                          "their Elo.")
-        for offer in self._sync.profile.offers:
-            self._line(card, f"<b>{html.escape(offer['name'])}</b> · guest of {html.escape(offer['offered_by'])} · "
-                             f"{plural(offer['games'], 'game')}",
-                       ("Accept", lambda o=offer: self._send(lambda: upkeep_server.accept_offer(o["id"])), False),
-                       ("Decline", lambda o=offer: self._send(lambda: upkeep_server.decline_offer(o["id"])), True))
-        return card
-
     def _phones_card(self) -> SectionCard:
         card = self._card("Phones",
                           "A phone that adds you asks once. Approve it, and the games on it arrive by "
@@ -279,119 +265,6 @@ class ProfileDialog(QDialog):
             text = f"Decline {phone['name']}? It can't ask again, but you can still approve it here later."
         if QMessageBox.question(self, "Phones", text) == QMessageBox.Yes:
             self._send(lambda: upkeep_server.decline_phone(phone["id"]))
-
-    def _guests_card(self) -> SectionCard:
-        card = self._card("Guests",
-                          "Profiles for friends without Upkeep. They can be picked on every phone you approved, "
-                          "have a global Elo, and their games come to you. Link a guest to their Moxfield player "
-                          "in the Game Tracker, and phones offer their public Moxfield decks.")
-        tracker = gt.GameTracker()
-        for guest in self._sync.profile.guests:
-            text = f"<b>{html.escape(guest['name'])}</b>"
-            player = self._sync.profile.guest_player(guest, tracker)
-            text += f"<br><span style='color:{theme.MUTED}'>{html.escape(self._guest_note(guest, player))}</span>"
-            if guest["offered_to"]:
-                text += (f"<br><span style='color:{theme.MUTED}'>Handed over to {html.escape(guest['offered_to'])}, "
-                         "who hasn't accepted yet</span>")
-                hand_over = ("Take back", lambda g=guest: self._send(lambda: upkeep_server.take_back_offer(g["id"])), True)
-            else:
-                hand_over = ("Hand over…", lambda g=guest: self._hand_over(g), True)
-            self._line(card, text, hand_over,
-                       ("Link…", lambda g=guest: self._link_guest(g), True),
-                       ("Rename…", lambda g=guest: self._rename_guest(g), True),
-                       ("Delete", lambda g=guest: self._delete_guest(g), True))
-        card.add_button("Add guest…", self._add_guest)
-        return card
-
-    def _guest_note(self, guest: dict, player) -> str:
-        """Who the guest is in the Game Tracker, and what phones get from it."""
-        if player is None:
-            return "Not linked to a Game Tracker player yet"
-        if player.kind != gt.MOXFIELD:
-            return f"Game Tracker: {player.display_name} (no Moxfield username, so no decks on phones)"
-        decks = self._sync.profile.guest_decks(guest["id"])
-        shared = ("their decks are sent at the next refresh" if decks is None
-                  else f"{len(decks)} public deck{'s' * (len(decks) != 1)} on your phones")
-        return f"Game Tracker: {_player_label(player)} · {shared}"
-
-    def _unlinked_players(self, tracker) -> list:
-        """Game Tracker players who could be a guest: not you, not already one."""
-        guest_ids = {g["id"] for g in self._sync.profile.guests}
-        return [p for p in tracker.players_sorted()
-                if not self.app.is_me(p) and self._sync.profile.id not in p.server_ids
-                and not guest_ids.intersection(p.server_ids)]
-
-    def _add_guest(self):
-        tracker = gt.GameTracker()
-        players = self._unlinked_players(tracker)
-        labels = [_player_label(p) for p in players]
-        picked, ok = QInputDialog.getItem(self, "Add guest", "Name (or pick one of your Game Tracker players):",
-                                          ["", *labels], 0, True)
-        picked = picked.strip()
-        if not ok or not picked:
-            return
-        player = players[labels.index(picked)] if picked in labels else None
-        if player is None:  # a typed name: the guest with that name, if there is one
-            name, moxfield = picked, ""
-        else:
-            name, moxfield = player.display_name, player.username if player.kind == gt.MOXFIELD else ""
-        self._send(lambda: upkeep_server.add_guest(name, moxfield),
-                   lambda guest: self._remember_guest(guest, player.id if player else None))
-
-    @staticmethod
-    def _remember_guest(guest: dict, player_id: str | None = None):
-        """The player here in the Game Tracker is the guest on the server."""
-        tracker = gt.GameTracker()
-        player = tracker.players.get(player_id) if player_id else tracker.find_guest(guest["name"])
-        if player is not None and guest["id"] not in player.server_ids:
-            player.server_ids.append(guest["id"])
-            tracker.save()
-
-    def _link_guest(self, guest: dict):
-        """Says which Game Tracker player a guest is (their games then
-        come in as that player, and a Moxfield player's decks go to phones)."""
-        tracker = gt.GameTracker()
-        current = self._sync.profile.guest_player(guest, tracker)
-        players = self._unlinked_players(tracker)
-        labels = [_player_label(p) for p in players]
-        if not labels:
-            QMessageBox.information(self, "Link guest", "Every Game Tracker player is already linked. Add the "
-                                    "friend as a Moxfield player in the Game Tracker (Players…) first.")
-            return
-        question = (f"{guest['name']} is now {current.display_name} in the Game Tracker. Link to:" if current
-                    else f"Which Game Tracker player is {guest['name']}?")
-        picked, ok = QInputDialog.getItem(self, "Link guest", question, labels, 0, False)
-        if not ok:
-            return
-        if current is not None:
-            current.server_ids.remove(guest["id"])
-        player = tracker.players[players[labels.index(picked)].id]
-        player.server_ids.append(guest["id"])
-        tracker.save()
-        self._sync.refresh()  # sends their Moxfield username and decks
-        self._redraw()
-
-    def _rename_guest(self, guest: dict):
-        name, ok = QInputDialog.getText(self, "Rename guest", "Name:", text=guest["name"])
-        name = name.strip()
-        if ok and name and name != guest["name"]:
-            self._send(lambda: upkeep_server.rename_guest(guest["id"], name))
-
-    def _hand_over(self, guest: dict):
-        name, ok = QInputDialog.getText(
-            self, "Hand over guest",
-            f"Has {guest['name']} started using Upkeep? Type the name of their own profile.\nOnce they accept, "
-            f"{guest['name']}'s games and Elo are theirs. Games nobody else of yours\nplayed in then leave "
-            "your Upkeep.")
-        if ok and name.strip():
-            self._send(lambda: upkeep_server.offer_guest(guest["id"], name.strip()))
-
-    def _delete_guest(self, guest: dict):
-        if QMessageBox.question(
-                self, "Delete guest",
-                f"Delete {guest['name']}'s profile? Their global Elo is gone and phones can't pick them any more. "
-                "The games themselves stay.") == QMessageBox.Yes:
-            self._send(lambda: upkeep_server.delete_guest(guest["id"]))
 
     def _profile_card(self) -> SectionCard:
         profile = self._sync.profile
@@ -472,7 +345,7 @@ class ProfileDialog(QDialog):
 
     def _delete(self):
         box = QMessageBox(QMessageBox.Warning, "Delete account",
-                          "Delete your account and your guests from the server? Your global Elo is gone and phones "
+                          "Delete your account from the server? Your global Elo is gone and phones "
                           "can't find you any more. The games stay in this Upkeep. This can't be undone.", parent=self)
         delete = box.addButton("Delete account", QMessageBox.DestructiveRole)
         box.addButton(QMessageBox.Cancel)
@@ -495,13 +368,6 @@ class ProfileDialog(QDialog):
                 then(result)
             self._sync.refresh()
         self._sync.send(action, done)
-
-
-def _player_label(player) -> str:
-    """A Game Tracker player in a pick list: "Nick (Moxfield: nick123)"."""
-    if player.kind == gt.MOXFIELD and player.display_name.lower() != player.username.lower():
-        return f"{player.display_name} (Moxfield: {player.username})"
-    return f"{player.display_name} (Moxfield)" if player.kind == gt.MOXFIELD else player.display_name
 
 
 def _password_problem(password: str, repeated: str) -> str:

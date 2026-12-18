@@ -211,7 +211,7 @@ class GameTrackerScreen(QWidget):
         top_bar = TopBar("Game Tracker")
         self._profile_btn = QPushButton("Account…")
         self._profile_btn.setObjectName("backButton")
-        self._profile_btn.setToolTip("Your Upkeep account: phones, guests, devices and global Elo")
+        self._profile_btn.setToolTip("Your Upkeep account: phones, devices and global Elo")
         self._profile_btn.clicked.connect(self._open_profile)
         self._profile_btn.setVisible(self._sync is not None)
         top_bar.add(self._profile_btn)
@@ -331,7 +331,7 @@ class GameTrackerScreen(QWidget):
             self.reload()
 
     def _show_questions(self):
-        """The bar and the Profile… button's count."""
+        """The bar and the Account… button's count."""
         waiting = self._profile.questions if self._sync is not None else 0
         self._questions.setVisible(bool(waiting))
         self._profile_btn.setText(f"Account ({waiting})…" if waiting else "Account…")
@@ -342,9 +342,6 @@ class GameTrackerScreen(QWidget):
             names = ", ".join(p["name"] for p in phones)
             texts.append(f"{names} {'wants' if len(phones) == 1 else 'want'} to record your games"
                          + (f" ({plural(games, 'game')} waiting)" if games else "") + ".")
-        if self._profile.offers:
-            names = ", ".join(o["offered_by"] for o in self._profile.offers)
-            texts.append(f"{names} handed over games you played as a guest.")
         self._questions_text.setText(html.escape(" ".join(texts)))
 
     # ------------------------------------------------- commanders (Moxfield)
