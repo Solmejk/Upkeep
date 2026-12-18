@@ -24,6 +24,24 @@ from core.version import VERSION, source_version
 NOTES_PREVIEW = 600  # characters of release notes shown in the update prompt
 
 
+class _DownloadDialog(QProgressDialog):
+    """The download's progress window. It can't be closed (no X, Esc does
+    nothing): closing it used to let the user start the update again while
+    the first download kept running, so several downloads shared the line
+    and wrote over each other's file."""
+
+    def __init__(self, text: str, parent):
+        super().__init__(text, None, 0, 100, parent)
+        self.setWindowFlags(Qt.Dialog | Qt.CustomizeWindowHint | Qt.WindowTitleHint)
+
+    def closeEvent(self, event):
+        event.ignore()
+
+    def keyPressEvent(self, event):
+        if event.key() != Qt.Key_Escape:
+            super().keyPressEvent(event)
+
+
 def version_label(version: str = VERSION) -> str:
     """"v1.3.3"; from source "v1.3.3 (development build)" — the latest
     git tag — or just "development build" without one."""
@@ -82,6 +100,10 @@ class UpdateFlow(QObject):
         release = self.release
         if release is None:
             return
+        if self._dialog is not None:  # already downloading: one download at a time
+            self._dialog.raise_()
+            self._dialog.activateWindow()
+            return
         notes = release.notes.strip()
         if len(notes) > NOTES_PREVIEW:
             notes = notes[:NOTES_PREVIEW].rstrip() + "…"
@@ -107,7 +129,7 @@ class UpdateFlow(QObject):
                 QDesktopServices.openUrl(QUrl(release.page_url))
 
     def _download(self, release):
-        self._dialog = QProgressDialog(f"Downloading Upkeep v{release.version}…", None, 0, 100, self._window)
+        self._dialog = _DownloadDialog(f"Downloading Upkeep v{release.version}…", self._window)
         self._dialog.setWindowTitle("Updating Upkeep")
         bar = QProgressBar()
         bar.setTextVisible(False)  # the label says "… 48 of 81 MB"; light text on the yellow bar is hard to read
@@ -131,7 +153,8 @@ class UpdateFlow(QObject):
             self._dialog.setRange(0, 0)  # unknown size: busy indicator
 
     def _on_downloaded(self, setup_path):
-        self._dialog.setLabelText("Starting the installer…")
+        if self._dialog is not None:
+            self._dialog.setLabelText("Starting the installer…")
         try:
             updater.run_installer(setup_path, self.release.version)
         except OSError as e:
