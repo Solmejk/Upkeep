@@ -61,6 +61,7 @@ def _name_label(text: str, color: str, bold: bool, on_click) -> ClickableLabel:
     """A clickable player name in the games log (ClickableLabel keeps the
     click, so the game card underneath doesn't also open its editor)."""
     label = ClickableLabel(text)
+    label.setTextFormat(Qt.PlainText)  # names can come from phones: never read as HTML
     label.setToolTip("Click for their stats")
     weight = "bold" if bold else "normal"
     label.setStyleSheet(f"QLabel {{ color: {color}; font-weight: {weight}; background: transparent; }}"
@@ -110,6 +111,7 @@ class _GameRow(QFrame):
                 line.addSpacing(16)  # lines up with the winner's name after its ✓
                 line.addWidget(_name_label(label, TEXT, False, open_player(seat.player_id)))
             deck = QLabel((f"— {seat.deck.name}" if seat.deck.name else "") + (" ·" if seat.borrowed else ""))
+            deck.setTextFormat(Qt.PlainText)
             deck.setStyleSheet(f"color: {MUTED}; background: transparent;")
             line.addWidget(deck)
             if seat.borrowed:  # e.g. "— Edgar Markov · Solmejk's"

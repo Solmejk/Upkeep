@@ -82,6 +82,7 @@ class GameDialog(QDialog):
             info = QLabel(f"Recorded on {game.shared['phone']}. You can correct the winner, the notes and your "
                           "own deck; the change reaches everyone who played.")
             info.setObjectName("settingsDescription")
+            info.setTextFormat(Qt.PlainText)  # the phone's name comes from the phone
             info.setWordWrap(True)
             layout.addWidget(info)
 

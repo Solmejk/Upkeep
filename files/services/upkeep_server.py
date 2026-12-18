@@ -8,8 +8,9 @@ this PC). The server only keeps a fingerprint of it, so a lost key can't be
 recovered. Nothing about Moxfield's private user-agent ever goes here, and
 the server never contacts Moxfield.
 
-Where the server is: SERVER_URL, or the UPKEEP_SERVER_URL environment
-variable; run from source without either, a server on this PC.
+Where the server is: SERVER_URL, unless the UPKEEP_SERVER_URL environment
+variable says otherwise — e.g. http://127.0.0.1:8787 for `npm run dev` in
+UpkeepServer, to try changes without touching the real profiles.
 """
 
 import os
@@ -20,8 +21,7 @@ import requests
 from core import paths
 from services import secret_store
 
-SERVER_URL = ""  # filled in once the server is online; empty: the built app leaves profiles out
-LOCAL_URL = "http://127.0.0.1:8787"  # `npm run dev` in UpkeepServer
+SERVER_URL = "https://upkeep-server.upkeep-server.workers.dev"  # the UpkeepServer project, on Cloudflare
 TIMEOUT = 15
 _KEY = re.compile(r"[0-9a-f]{64}")
 _key_cache: list = []  # [] = not read yet, [str | None] = read (see key)
@@ -38,7 +38,7 @@ class ServerError(Exception):
 
 def url() -> str:
     """The server's address, "" if there is none."""
-    address = os.environ.get("UPKEEP_SERVER_URL") or SERVER_URL or ("" if paths.FROZEN else LOCAL_URL)
+    address = os.environ.get("UPKEEP_SERVER_URL") or SERVER_URL
     return address.rstrip("/")
 
 
