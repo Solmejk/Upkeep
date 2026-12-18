@@ -104,7 +104,8 @@ class Profile:
         kept = ("next", "guests", "offers", "hubs", "ratings", "sessions")
         decks = news["decks_sent"] if news.get("decks_sent") is not None else self._data.get("decks_sent")
         self._data = {**news["me"], **{k: news[k] for k in kept if k in news}, "decks_sent": decks,
-                      "guest_decks": self._data.get("guest_decks", {})}
+                      "guest_decks": self._data.get("guest_decks", {}),
+                      "players_sent": self._data.get("players_sent")}
         self._save()
 
     def decks_to_send(self, decks: list) -> list | None:
@@ -115,6 +116,31 @@ class Profile:
                    "colors": sorted(getattr(d.commanders[0], "color_identity", None) or []) if d.commanders else []}
                   for d in sorted(decks, key=lambda d: d.name.lower()) if d.active and d.deck_id]
         return None if listed == self._data.get("decks_sent") else listed
+
+    def players_to_send(self, tracker, public_decks: dict, is_me) -> list | None:
+        """Your Game Tracker players as the server keeps them for your
+        devices (not you: is_me(player), or your profile), each with their
+        decks — a Moxfield player's public ones (public_decks: username in
+        lower case -> [DeckRef]) and those seen in games — or None if the
+        server already has that list."""
+        listed = []
+        for player in tracker.players_sorted():
+            if is_me(player) or self.id in player.server_ids:
+                continue
+            seen = public_decks.get(player.username.lower(), []) if player.kind == gt.MOXFIELD else []
+            decks, keys = [], set()
+            for deck in [*seen, *tracker.decks_owned_by(player.id)]:
+                if deck.name and deck.key not in keys and len(decks) < MAX_SENT_DECKS:
+                    keys.add(deck.key)
+                    decks.append({"name": deck.name, "source": deck.source, "deck_id": deck.deck_id,
+                                  "commander": deck.commander, "colors": sorted(deck.colors or [])})
+            listed.append({"id": player.id, "name": player.display_name,
+                           "moxfield": player.username if player.kind == gt.MOXFIELD else "", "decks": decks})
+        return None if listed == self._data.get("players_sent") else listed
+
+    def sent_players(self, players: list):
+        self._data["players_sent"] = players
+        self._save()
 
     # -------------------------------------------------------- global Elo
     def player_rating(self, player: gt.Player) -> dict | None:

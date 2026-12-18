@@ -6,6 +6,9 @@ survives renaming, nicknames and merging on either side:
 
     "account-…"  a profile on the server: an Upkeep user, or a guest of one
     "player-…"   somebody saved on a phone
+
+A phone you're signed in on also offers your players from here (sent by
+ui.profile_sync); those keep this Upkeep's own player id on the phone.
 """
 
 from .data import GUEST, MOXFIELD, DeckRef, Game, GameTrackerError, Player, Seat, _new_id
@@ -92,6 +95,7 @@ def _player_in(tracker, phone_id: str, account: dict | None, name: str, taken: s
     moxfield = account["moxfield"] if account else ""
     candidates = [
         *(tracker.find_by_server_id(i) for i in theirs),
+        tracker.players.get(phone_id),  # one of your players, picked on your phone
         tracker.find_by_server_id(phone_id),
         moxfield and tracker.find_moxfield(moxfield),
         *(p for p in tracker.players.values() if p.display_name.lower() == name.lower()),
@@ -121,7 +125,7 @@ def _add(tracker, name: str, moxfield: str = "") -> Player:
 
 
 def _remember(tracker, player: Player, phone_id: str, account: dict | None):
-    for server_id in (account["id"] if account else "", phone_id):
+    for server_id in (account["id"] if account else "", "" if phone_id == player.id else phone_id):
         if server_id and not server_id.startswith(UNNAMED) and tracker.find_by_server_id(server_id) is None:
             player.server_ids.append(server_id)
 

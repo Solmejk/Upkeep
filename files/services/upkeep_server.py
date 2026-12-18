@@ -165,6 +165,12 @@ def send_decks(decks: list):
     _as_me("PUT", "/me/decks", {"decks": decks})
 
 
+def send_players(players: list):
+    """Your Game Tracker players ([{"id", "name", "moxfield", "decks"}]),
+    for your signed-in phone to offer at the table. Replaces the list sent before."""
+    _as_me("PUT", "/me/data/players", {"data": players})
+
+
 def update_profile(**change):
     """change: name and / or moxfield."""
     _as_me("PATCH", "/me", change)

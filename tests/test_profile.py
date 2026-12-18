@@ -320,3 +320,35 @@ def test_a_linked_guest_shares_their_moxfield_decks_and_their_games_count_for_th
     assert goblins.owner.username == "gusmox" and goblins.wins == 1
     assert Profile().deck_rating(goblins)["elo"] == 1516
     assert Profile().guest_decks("account-gus") is not None  # kept through take_in
+
+
+def test_your_players_go_to_your_phone_and_come_back_as_themselves(data):
+    tracker = gt.GameTracker()
+    gus = tracker.add_moxfield("gusmox")
+    vera = tracker.add_guest("Vera")
+    me = tracker.add_moxfield("annmox")
+    tracker.save()
+    profile = Profile()
+    profile.start({"id": ME, "name": "Ann", "moxfield": "annmox"})
+    public = {"gusmox": [gt.DeckRef("Goblins", gt.DECK_MOXFIELD, "g1", colors=["R"])]}
+    players = profile.players_to_send(gt.GameTracker(), public, lambda p: p.id == me.id)
+    assert players == [
+        {"id": gus.id, "name": "gusmox", "moxfield": "gusmox",
+         "decks": [{"name": "Goblins", "source": "moxfield", "deck_id": "g1", "commander": "", "colors": ["R"]}]},
+        {"id": vera.id, "name": "Vera", "moxfield": "", "decks": []}]
+    profile.sent_players(players)
+    assert Profile().players_to_send(gt.GameTracker(), public, lambda p: p.id == me.id) is None  # not sent again
+
+    # Vera and Gus picked on the phone keep this Upkeep's ids: no new players
+    change = game(("player-a", "Ann", ANN, "Elves"), (gus.id, "gusmox", None), (vera.id, "Vera", None), winner=2)
+    change["seats"][1]["deck"] = {"name": "Goblins", "source": "moxfield", "deck_id": "g1", "commander": "",
+                                  "colors": ["R"]}
+    gt.receive(tracker := gt.GameTracker(), [change], ME, "annmox")
+    tracker = gt.GameTracker()
+    assert len(tracker.players) == 3
+    seats = tracker.games[0].seats
+    assert [s.player_id for s in seats] == [me.id, gus.id, vera.id]
+    assert tracker.games[0].winner_id == vera.id
+    assert not tracker.players[gus.id].server_ids  # nothing extra to remember
+    goblins = next(s for s in tracker.deck_stats() if s.deck.deck_id == "g1")
+    assert goblins.owner.id == gus.id

@@ -7,6 +7,10 @@ background thread; saving happens here, on the main thread.
 Guests who are Moxfield players in the Game Tracker get their Moxfield
 username and public decks sent too (_share_guests), so your phones offer
 their decks and a game's deck counts for that deck's Elo.
+
+Your Game Tracker players are sent to your account (_share_players), with
+their decks, so the phone you're signed in on offers them at the table;
+their games come back as the same players (models.game_tracker.shared).
 """
 
 import sys
@@ -39,6 +43,9 @@ class ProfileSync(QObject):
         self._last = float("-inf")
         self._callback = None
         self._guests_shared = set()  # (guest id, Moxfield username) done this session
+        self._public_decks = {}  # Moxfield username (lower case) -> [DeckRef], fetched this session
+        self._fetching_decks = False
+        self._sending_players = False
         self._timer = QTimer(self)
         self._timer.setInterval(EVERY_MS)
         self._timer.timeout.connect(self.refresh)
@@ -85,6 +92,7 @@ class ProfileSync(QObject):
         if news and news["me"]["id"] == self.profile.id:  # (not if the profile was changed meanwhile)
             self.profile.take_in(news, self.app.username)
             self._share_guests()
+            self._share_players()
         self.changed.emit()
         if self._again:
             self.refresh()
@@ -117,6 +125,37 @@ class ProfileSync(QObject):
             if relabelled:
                 self.refresh()  # the guests list shows the new Moxfield username
 
+    def _share_players(self):
+        """Sends your Game Tracker players when they changed. Moxfield
+        players' public decks are fetched first, once a session each."""
+        if self._fetching_decks or self._sending_players or not self.profile.exists:
+            return
+        tracker = gt.GameTracker()
+        missing = sorted({p.username for p in tracker.players.values() if p.kind == gt.MOXFIELD
+                          and not self.app.is_me(p) and p.username.lower() not in self._public_decks})
+        if missing:
+            self._fetching_decks = True
+            run_in_background(lambda: _fetch_public_decks(missing), self._tasks, self._on_public_decks)
+            return
+        players = self.profile.players_to_send(tracker, self._public_decks, self.app.is_me)
+        if players is not None:
+            self._sending_players = True
+            run_in_background(lambda: _try(lambda: upkeep_server.send_players(players) or players),
+                              self._tasks, self._on_players_sent)
+
+    def _on_public_decks(self, fetched: dict):
+        self._fetching_decks = False
+        self._public_decks.update(fetched)
+        self._share_players()
+
+    def _on_players_sent(self, result):
+        self._sending_players = False
+        players, error = result
+        if error is not None:  # tried again at the next refresh
+            print(f"Upkeep's server: couldn't send your players ({error})", file=sys.stderr)
+        elif self.profile.exists:
+            self.profile.sent_players(players)
+
     # ------------------------------------------------------------- sending
     def send(self, action, on_done):
         """Runs action() (upkeep_server calls) in the background, then
@@ -145,6 +184,20 @@ class ProfileSync(QObject):
         self.error = None
         gt.release(gt.GameTracker())
         self.changed.emit()
+
+
+def _fetch_public_decks(usernames: list) -> dict:
+    """(Worker thread.) Moxfield players' public decks, one Moxfield request
+    each (through moxfield._get); a player whose decks can't be fetched gets
+    none this session (logged), so their decks from games are still sent."""
+    fetched = {}
+    for username in usernames:
+        try:
+            fetched[username.lower()] = gt.fetch_moxfield_decks(username)
+        except Exception as e:
+            print(f"Upkeep's server: couldn't fetch {username}'s Moxfield decks ({e})", file=sys.stderr)
+            fetched[username.lower()] = []
+    return fetched
 
 
 def _share_guest(guest: dict, username: str, sent: list | None) -> tuple:
