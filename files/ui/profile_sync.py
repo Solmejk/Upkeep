@@ -3,6 +3,10 @@ step (MainWindow owns the one instance, as app.profile_sync). Fetches what's
 new shortly after startup, every few minutes and when the Game Tracker
 opens (refresh), and sends what you change (send). Requests run on a
 background thread; saving happens here, on the main thread.
+
+Guests who are Moxfield players in the Game Tracker get their Moxfield
+username and public decks sent too (_share_guests), so your phones offer
+their decks and a game's deck counts for that deck's Elo.
 """
 
 import sys
@@ -12,7 +16,7 @@ from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtWidgets import QApplication
 
 from models import game_tracker as gt
-from models.profile import Profile
+from models.profile import Profile, guest_deck_list
 from services import upkeep_server
 from ui.background import run_in_background
 
@@ -34,6 +38,7 @@ class ProfileSync(QObject):
         self._again = False
         self._last = float("-inf")
         self._callback = None
+        self._guests_shared = set()  # (guest id, Moxfield username) done this session
         self._timer = QTimer(self)
         self._timer.setInterval(EVERY_MS)
         self._timer.timeout.connect(self.refresh)
@@ -79,9 +84,38 @@ class ProfileSync(QObject):
         self.error = error
         if news and news["me"]["id"] == self.profile.id:  # (not if the profile was changed meanwhile)
             self.profile.take_in(news, self.app.username)
+            self._share_guests()
         self.changed.emit()
         if self._again:
             self.refresh()
+
+    def _share_guests(self):
+        """Sends a guest's Moxfield username and public decks once a
+        session (Moxfield is asked once per guest), and again when the
+        guest is linked to another Moxfield player."""
+        tracker = gt.GameTracker()
+        for guest in self.profile.guests:
+            player = Profile.guest_player(guest, tracker)
+            if player is None or player.kind != gt.MOXFIELD or self.app.is_me(player):
+                continue
+            key = (guest["id"], player.username.lower())
+            if key in self._guests_shared:
+                continue
+            self._guests_shared.add(key)
+            sent = self.profile.guest_decks(guest["id"])
+            run_in_background(lambda g=guest, u=player.username, s=sent: _share_guest(g, u, s),
+                              self._tasks, self._on_guest_shared)
+
+    def _on_guest_shared(self, result):
+        guest_id, decks, relabelled, error = result
+        if error is not None:  # tried again next session
+            print(f"Upkeep's server: couldn't share a guest's Moxfield decks ({error})", file=sys.stderr)
+            return
+        if any(g["id"] == guest_id for g in self.profile.guests):
+            self.profile.sent_guest_decks(guest_id, decks)
+            self.changed.emit()
+            if relabelled:
+                self.refresh()  # the guests list shows the new Moxfield username
 
     # ------------------------------------------------------------- sending
     def send(self, action, on_done):
@@ -111,6 +145,23 @@ class ProfileSync(QObject):
         self.error = None
         gt.release(gt.GameTracker())
         self.changed.emit()
+
+
+def _share_guest(guest: dict, username: str, sent: list | None) -> tuple:
+    """(Worker thread.) Sends what changed: the guest's Moxfield username,
+    then their public decks (one Moxfield request, through moxfield._get).
+    Returns (guest id, the decks, whether the username changed, None) or
+    (guest id, None, False, the error)."""
+    try:
+        relabelled = guest.get("moxfield") != username
+        if relabelled:
+            upkeep_server.set_guest_moxfield(guest["id"], username)
+        decks = guest_deck_list(gt.fetch_moxfield_decks(username))
+        if decks != sent:
+            upkeep_server.send_guest_decks(guest["id"], decks)
+        return guest["id"], decks, relabelled, None
+    except Exception as e:  # Moxfield or the server unreachable: logged by the caller
+        return guest["id"], None, False, e
 
 
 def _try(action) -> tuple:

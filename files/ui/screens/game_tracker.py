@@ -9,7 +9,7 @@ MainWindow's PlayerModal); clicking a deck opens its popout (deck_clicked
 -> TrackerDeckModal).
 Other players' Moxfield decks get their commander looked up once
 (_fetch_commanders), for the decks' commander pictures.
-With a profile on Upkeep's server (Profile…: ui.components.profile_dialog),
+With an Upkeep account (Account…: ui.components.profile_dialog),
 games recorded on phones arrive by themselves, the tables get a Global
 column (Elo over everyone's games), and changing or deleting such a game
 does so for everyone who played.
@@ -36,7 +36,6 @@ from ui.background import run_in_background
 from ui.components.clickable_label import ClickableLabel
 from ui.components.game_dialog import GameDialog
 from ui.components.players_dialog import PlayersDialog
-from ui.components.profile_dialog import ProfileDialog
 from ui.components.page_bar import TopBar
 from ui.components.line_chart import LineChart
 from ui.components.titled import titled
@@ -193,6 +192,7 @@ def _stats_table(headers: list) -> QTableWidget:
 class GameTrackerScreen(QWidget):
     player_clicked = Signal(str)  # a player's name was clicked (their id)
     deck_clicked = Signal(object)  # a deck in the Decks table was clicked (its DeckStats.key)
+    account_requested = Signal()  # Account…: MainWindow opens the account window
 
     def __init__(self, app, profile_sync=None):
         """profile_sync: ui.profile_sync.ProfileSync; None (or a build
@@ -209,9 +209,9 @@ class GameTrackerScreen(QWidget):
         page.setSpacing(0)
 
         top_bar = TopBar("Game Tracker")
-        self._profile_btn = QPushButton("Profile…")
+        self._profile_btn = QPushButton("Account…")
         self._profile_btn.setObjectName("backButton")
-        self._profile_btn.setToolTip("Your profile for Upkeep's phone app: guests, phones and global Elo")
+        self._profile_btn.setToolTip("Your Upkeep account: phones, guests, devices and global Elo")
         self._profile_btn.clicked.connect(self._open_profile)
         self._profile_btn.setVisible(self._sync is not None)
         top_bar.add(self._profile_btn)
@@ -334,7 +334,7 @@ class GameTrackerScreen(QWidget):
         """The bar and the Profile… button's count."""
         waiting = self._profile.questions if self._sync is not None else 0
         self._questions.setVisible(bool(waiting))
-        self._profile_btn.setText(f"Profile ({waiting})…" if waiting else "Profile…")
+        self._profile_btn.setText(f"Account ({waiting})…" if waiting else "Account…")
         phones = [p for p in self._profile.phones if p["status"] == "pending"]
         texts = []
         if phones:
@@ -542,8 +542,9 @@ class GameTrackerScreen(QWidget):
                 self.reload()
 
     def _open_profile(self):
-        ProfileDialog(self, self.app, self._sync).exec()
-        self.reload()
+        """The account window: MainWindow opens it (account_requested), so
+        it has the Moxfield card; reloads this screen after."""
+        self.account_requested.emit()
 
     def _open_players(self):
         PlayersDialog(self, self.app, self.tracker).exec()

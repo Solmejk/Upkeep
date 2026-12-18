@@ -1,5 +1,6 @@
-"""Your profile on Upkeep's server, as last heard from it: who you are, your
-guests, the phones that record games for you and the global ratings. Saved
+"""Your Upkeep account on Upkeep's server, as last heard from it: who you
+are, your guests, the phones that record games for you, the devices signed
+in to the account and the global ratings. Saved
 as data/profile.json, so it shows without a connection; the games go into
 the Game Tracker (models.game_tracker.receive). The secret key is kept
 apart (services.upkeep_server).
@@ -7,6 +8,8 @@ apart (services.upkeep_server).
 
 from core import cache_io, paths
 from models import game_tracker as gt
+
+MAX_SENT_DECKS = 300  # the server takes at most this many decks per profile
 
 
 class Profile:
@@ -34,14 +37,40 @@ class Profile:
         return self._data.get("moxfield", "")
 
     @property
+    def has_password(self) -> bool:
+        """False for a profile from before passwords, until it sets one."""
+        return self._data.get("password", True)
+
+    @property
+    def devices(self) -> list:
+        """The devices signed in to the account:
+        [{"id", "device", "created_at", "used_at", "current"}]"""
+        return self._data.get("sessions", [])
+
+    @property
     def last_seen(self) -> int:
         """Where the server's list of changed games continues."""
         return self._data.get("next", 0)
 
     @property
     def guests(self) -> list:
-        """[{"id", "name", "offered_to" (a profile's name or None)}]"""
+        """[{"id", "name", "moxfield", "offered_to" (a profile's name or None)}]"""
         return self._data.get("guests", [])
+
+    @staticmethod
+    def guest_player(guest: dict, tracker) -> gt.Player | None:
+        """The Game Tracker player a guest is, if they're linked."""
+        return tracker.find_by_server_id(guest["id"])
+
+    def guest_decks(self, guest_id: str) -> list | None:
+        """The decks last sent for a guest, None if none were."""
+        return self._data.get("guest_decks", {}).get(guest_id)
+
+    def sent_guest_decks(self, guest_id: str, decks: list):
+        sent = {g: d for g, d in self._data.get("guest_decks", {}).items()
+                if any(guest["id"] == g for guest in self.guests)}  # deleted guests are dropped
+        self._data["guest_decks"] = {**sent, guest_id: decks}
+        self._save()
 
     @property
     def offers(self) -> list:
@@ -72,9 +101,10 @@ class Profile:
         this is cut short, they're simply fetched again."""
         if news["games"]:
             gt.receive(gt.GameTracker(), news["games"], news["me"]["id"], my_username)
-        kept = ("next", "guests", "offers", "hubs", "ratings")
+        kept = ("next", "guests", "offers", "hubs", "ratings", "sessions")
         decks = news["decks_sent"] if news.get("decks_sent") is not None else self._data.get("decks_sent")
-        self._data = {**news["me"], **{k: news[k] for k in kept}, "decks_sent": decks}
+        self._data = {**news["me"], **{k: news[k] for k in kept if k in news}, "decks_sent": decks,
+                      "guest_decks": self._data.get("guest_decks", {})}
         self._save()
 
     def decks_to_send(self, decks: list) -> list | None:
@@ -101,3 +131,11 @@ class Profile:
         named = [r for r in theirs if r["name"].strip().lower() == name
                  and not (r["deck_id"] and stats.deck.deck_id)]
         return next(iter(same + named), None)
+
+
+def guest_deck_list(decks: list) -> list:
+    """A friend's public Moxfield decks ([DeckRef], gt.fetch_moxfield_decks)
+    as the server takes them, by name, at most MAX_SENT_DECKS."""
+    listed = [{"name": d.name, "deck_id": d.deck_id, "commander": d.commander, "colors": sorted(d.colors or [])}
+              for d in sorted(decks, key=lambda d: d.name.lower()) if d.name and d.deck_id]
+    return listed[:MAX_SENT_DECKS]

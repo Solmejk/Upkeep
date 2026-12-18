@@ -188,10 +188,11 @@ class _Answer:
 
 
 def test_requests(data, monkeypatch):
-    sent, key = [], "ab" * 32
+    sent, bodies, key = [], [], "ab" * 32
 
     def answer(method, url, json, headers, timeout):
         sent.append((method, url.removeprefix(upkeep_server.url()), headers.get("Authorization")))
+        bodies.append(json)
         if method == "POST":
             return _Answer(201, {"id": ME, "name": "Ann", "moxfield": "", "key": key})
         since = int(url.split("since=")[1]) if "since" in url else 0
@@ -203,10 +204,35 @@ def test_requests(data, monkeypatch):
     with pytest.raises(upkeep_server.ServerError):
         upkeep_server.delete_profile()  # no key yet: nothing is even sent
     assert sent == []
-    assert "key" not in upkeep_server.sign_up("Ann", "")
+    assert "key" not in upkeep_server.sign_up("Ann", "correct horse", "")
+    assert bodies[0]["password"] == "correct horse" and bodies[0]["device"] == upkeep_server.DEVICE
+    assert upkeep_server.key() == key and not paths.PROFILE_KEY_PATH.read_bytes().count(b"correct horse")
     news = upkeep_server.fetch_news(0)
     assert [g["id"] for g in news["games"]] == [0, 1, 2] and news["next"] == 3  # every page
     assert all(auth == f"Bearer {key}" for _m, _u, auth in sent[1:])
+
+    sent.clear()
+    upkeep_server.sign_out()
+    assert sent == [("DELETE", "/me/sessions/current", f"Bearer {key}")] and upkeep_server.key() is None
+    assert upkeep_server.sign_in("ann", "correct horse")["id"] == ME
+    assert sent[-1][:2] == ("POST", "/sessions") and sent[-1][2] is None and upkeep_server.key() == key
+
+
+def test_a_wrong_password_says_so_and_signing_out_works_offline(data, monkeypatch):
+    monkeypatch.setattr(upkeep_server.requests, "request",
+                        lambda *a, **k: _Answer(401, {"error": "Wrong username or password"}))
+    with pytest.raises(upkeep_server.ServerError, match="Wrong username or password"):
+        upkeep_server.sign_in("Ann", "nope")
+    upkeep_server.set_key("ab" * 32)
+    with pytest.raises(upkeep_server.ServerError, match="signed out"):
+        upkeep_server.fetch_news(0)  # the server forgot this PC's key
+
+    def offline(*_a, **_k):
+        raise upkeep_server.requests.ConnectionError("no")
+    monkeypatch.setattr(upkeep_server.requests, "request", offline)
+    with pytest.raises(upkeep_server.ServerError):
+        upkeep_server.sign_out()
+    assert upkeep_server.key() is None  # signed out here all the same
 
 
 def test_failures_say_what_to_do(data, monkeypatch):
@@ -248,3 +274,49 @@ def test_active_decks_are_sent_once(data):
     assert Profile().decks_to_send(decks) is None  # unchanged: not sent again
     decks.pop(1)
     assert len(Profile().decks_to_send(decks)) == 1
+
+
+def test_a_linked_guest_shares_their_moxfield_decks_and_their_games_count_for_them(data, monkeypatch):
+    from models.profile import guest_deck_list
+    from ui import profile_sync
+
+    tracker = gt.GameTracker()
+    gus = tracker.add_moxfield("gusmox")
+    gus.server_ids.append("account-gus")  # linked in Profile → Guests
+    tracker.save()
+    guest = {"id": "account-gus", "name": "Gus", "moxfield": "", "offered_to": None}
+    profile = Profile()
+    profile.start({"id": ME, "name": "Ann", "moxfield": ""})
+    profile.take_in({"games": [], "next": 0, "me": {"id": ME, "name": "Ann", "moxfield": ""}, "guests": [guest],
+                     "offers": [], "hubs": [], "ratings": {}}, None)
+    assert Profile.guest_player(guest, gt.GameTracker()).username == "gusmox"
+
+    public = [gt.DeckRef("zombies", gt.DECK_MOXFIELD, "z1", colors=["B"]),
+              gt.DeckRef("Goblins", gt.DECK_MOXFIELD, "g1", colors=["R"])]
+    assert guest_deck_list(public) == [{"name": "Goblins", "deck_id": "g1", "commander": "", "colors": ["R"]},
+                                       {"name": "zombies", "deck_id": "z1", "commander": "", "colors": ["B"]}]
+    calls = []
+    monkeypatch.setattr(gt, "fetch_moxfield_decks", lambda username: public)
+    monkeypatch.setattr(upkeep_server, "set_guest_moxfield", lambda *a: calls.append(("label", *a)))
+    monkeypatch.setattr(upkeep_server, "send_guest_decks", lambda g, d: calls.append(("decks", g, len(d))))
+    guest_id, decks, relabelled, error = profile_sync._share_guest(guest, "gusmox", None)
+    assert (error, relabelled, calls) == (None, True, [("label", "account-gus", "gusmox"), ("decks", "account-gus", 2)])
+    profile.sent_guest_decks(guest_id, decks)
+    calls.clear()
+    profile_sync._share_guest({**guest, "moxfield": "gusmox"}, "gusmox", Profile().guest_decks(guest_id))
+    assert calls == []  # nothing changed: nothing sent
+
+    # Gus plays his Goblins at the table: the game comes in as his Moxfield deck
+    seat = {"player_id": "player-g", "account": account("gus", "Gus"), "deck_owner_id": "",
+            "deck": {"name": "Goblins", "source": "moxfield", "deck_id": "g1", "commander": "", "colors": ["R"]}}
+    change = game(("player-a", "Ann", ANN, "Elves"), ("player-g", "Gus", account("gus", "Gus")), winner=1)
+    change["seats"][1] = seat
+    profile.take_in({"games": [change], "next": 1, "me": {"id": ME, "name": "Ann", "moxfield": ""},
+                     "guests": [guest], "offers": [], "hubs": [],
+                     "ratings": {"decks": [{"owner_id": "account-gus", "source": "moxfield", "deck_id": "g1",
+                                            "name": "Goblins", "elo": 1516.0, "games": 1, "wins": 1}]}}, None)
+    tracker = gt.GameTracker()
+    goblins = next(s for s in tracker.deck_stats() if s.deck.deck_id == "g1")
+    assert goblins.owner.username == "gusmox" and goblins.wins == 1
+    assert Profile().deck_rating(goblins)["elo"] == 1516
+    assert Profile().guest_decks("account-gus") is not None  # kept through take_in

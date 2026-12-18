@@ -38,6 +38,12 @@ QLabel#sidebarUsername {
     background-color: transparent;
 }
 
+QLabel#sidebarAccount {
+    color: @MUTED;
+    font-size: 12px;
+    background-color: transparent;
+}
+
 QListWidget#sidebarList {
     background-color: @SURFACE;
     color: @TEXT;

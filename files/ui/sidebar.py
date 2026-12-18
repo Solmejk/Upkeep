@@ -1,6 +1,7 @@
-"""Sidebar: the left-hand navigation column — profile avatar/username
-(doubling as the login button), the page nav list MainWindow builds
-via add_item(), and an "Update to vX" button when a new version is out.
+"""Sidebar: the left-hand navigation column — your Moxfield avatar and
+username, the Upkeep account you're signed in to (clicking any of them
+opens the account window), the page nav list MainWindow builds via
+add_item(), and an "Update to vX" button when a new version is out.
 """
 
 from PySide6.QtCore import Qt, Signal, QRect
@@ -46,7 +47,7 @@ def make_circular(pixmap: QPixmap, size: int) -> QPixmap:
 
 class Sidebar(QWidget):
     nav_changed = Signal(int)  # emitted with the clicked nav row's index
-    login_requested = Signal()  # emitted when the avatar/username is clicked
+    login_requested = Signal()  # the avatar / names were clicked: open the account window
     update_requested = Signal()  # the "Update to vX" button (only shown when there's one)
 
     def __init__(self, app):
@@ -142,8 +143,17 @@ class Sidebar(QWidget):
         self._name_label.setCursor(Qt.PointingHandCursor)
         self._name_label.clicked.connect(self.login_requested.emit)
 
+        self._account_label = ClickableLabel()  # your Upkeep account, when signed in
+        self._account_label.setObjectName("sidebarAccount")
+        self._account_label.setAlignment(Qt.AlignCenter)
+        self._account_label.setCursor(Qt.PointingHandCursor)
+        self._account_label.setWordWrap(True)
+        self._account_label.clicked.connect(self.login_requested.emit)
+        self._account_label.hide()
+
         layout.addWidget(self._avatar, alignment=Qt.AlignCenter)
         layout.addWidget(self._name_label)
+        layout.addWidget(self._account_label)
 
         self.refresh_profile(app)
 
@@ -152,9 +162,7 @@ class Sidebar(QWidget):
     def refresh_profile(self, app):
         """Re-read the profile pic/username — call after a cache clear,
         Moxfield refresh, or login so the sidebar doesn't need an app
-        restart. Clicking the avatar/name always opens the login prompt
-        (pre-filled with the current username when already logged in, so
-        it doubles as "switch account")."""
+        restart. Clicking the avatar/name opens the account window."""
         if app.is_logged_in:
             self._name_label.setText(app.username)
             img_path = get_image_path(app.user.profile_image_url, app.username)
@@ -164,8 +172,14 @@ class Sidebar(QWidget):
             else:
                 self._avatar.setPixmap(make_placeholder(64, 64, 32))
         else:
-            self._name_label.setText("Log in")
+            self._name_label.setText("Sign in")
             self._avatar.setPixmap(make_placeholder(64, 64, 32))
+
+    def set_account(self, name: str):
+        """The Upkeep account you're signed in to ("" when signed out)."""
+        self._account_label.setText(f"Upkeep: {name}" if name else "")
+        self._account_label.setToolTip("Your Upkeep account" if name else "")
+        self._account_label.setVisible(bool(name))
 
     def set_login_pending(self, pending: bool):
         """Immediate feedback while a login fetch is in flight — it can take

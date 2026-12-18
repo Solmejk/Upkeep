@@ -12,7 +12,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QThreadPool, QTimer
 from PySide6.QtWidgets import (
-    QApplication, QMainWindow, QWidget, QHBoxLayout, QStackedWidget, QMessageBox, QInputDialog, QFileDialog,
+    QApplication, QMainWindow, QWidget, QHBoxLayout, QStackedWidget, QMessageBox, QFileDialog,
 )
 
 from app import MTGApp
@@ -31,6 +31,7 @@ from models.card import merge_languages
 from logic import tag_rules
 from ui.components.card_modal import USED_IN, CardModal
 from ui.components.export_modal import ExportModal
+from ui.components.profile_dialog import ProfileDialog
 from ui.components.player_modal import PlayerModal
 from ui.components.tracker_deck_modal import TrackerDeckModal
 from ui.background import run_in_background
@@ -40,7 +41,7 @@ from core import clear_cache
 from core import paths
 from core import progress
 from core import session
-from services import sync
+from services import sync, upkeep_server
 from core import image_prefetch
 from core.image_prefetch import ImagePrefetcher
 
@@ -89,12 +90,15 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self.deck_detail_screen)
 
         self.profile_sync.changed.connect(self._show_profile_questions)
+        self.profile_sync.changed.connect(lambda: self.sidebar.set_account(self._account_name()))
+        self.sidebar.set_account(self._account_name())
         self._show_profile_questions()
         self.profile_sync.start()
 
         self.sidebar.nav_changed.connect(self.stack.setCurrentIndex)
         self.sidebar.set_current(0)
-        self.sidebar.login_requested.connect(self._on_login_requested)
+        self.sidebar.login_requested.connect(self._open_account)
+        self.game_tracker_screen.account_requested.connect(self._open_account)
 
         self.deck_detail_screen.back_requested.connect(self._close_deck_detail)
 
@@ -181,6 +185,11 @@ class MainWindow(QMainWindow):
         both, since Sidebar.nav_changed drives stack.setCurrentIndex)."""
         self.sidebar.add_item(name)
         self.stack.addWidget(widget)
+
+    def _account_name(self) -> str:
+        """Your Upkeep account's username, "" when signed out (or no server)."""
+        profile = self.profile_sync.profile
+        return profile.name if self.profile_sync.available and profile.exists else ""
 
     def _show_profile_questions(self):
         """Phones (or friends) waiting for an answer: a count in the sidebar."""
@@ -362,24 +371,19 @@ class MainWindow(QMainWindow):
         getattr(self, self._refreshing_screen_attr).set_refresh_enabled(True)
         QMessageBox.warning(self, "Refresh failed", message)
 
-    def _on_login_requested(self):
-        """Slot for Sidebar.login_requested (clicking the avatar/name):
-        prompts for a Moxfield username and, if one's entered, force-
-        fetches it in the background. Pre-fills the prompt with the
-        current username, so this doubles as "switch account". Ignored
-        while a login is already in flight."""
+    def _open_account(self):
+        """Slot for Sidebar.login_requested (clicking the avatar/name) and
+        the Game Tracker's Account… button: the account window — your
+        Moxfield username and your Upkeep account (ProfileDialog)."""
+        ProfileDialog(self, self.app, self.profile_sync, on_moxfield=self._start_login).exec()
+        self.game_tracker_screen.reload()
+
+    def _start_login(self, username: str):
+        """Loads a Moxfield username in the background (the account
+        window's Moxfield card); doubles as "switch Moxfield user".
+        Ignored while a login is already in flight."""
         if self._login_in_progress:
             return
-        current = self.app.username or ""
-        username, ok = QInputDialog.getText(
-            self, "Log in to Moxfield", "Moxfield username:", text=current,
-        )
-        if not ok:
-            return
-        username = username.strip()
-        if not username:
-            return
-
         self._login_in_progress = True
         self._pending_login_username = username
         self.sidebar.set_login_pending(True)
@@ -398,6 +402,16 @@ class MainWindow(QMainWindow):
         self.app.set_user(user)
         session.save_username(self._pending_login_username)
         self._rebuild_data_screens()
+        self._link_moxfield(self._pending_login_username)
+
+    def _link_moxfield(self, username: str):
+        """Your Upkeep account shows your Moxfield username, if you linked
+        one: switching Moxfield user updates it (an unlinked one stays so)."""
+        profile = self.profile_sync.profile
+        if (self.profile_sync.available and profile.exists and profile.moxfield
+                and profile.moxfield.lower() != username.lower()):
+            self.profile_sync.send(lambda: upkeep_server.update_profile(moxfield=username),
+                                   lambda _result, _error: self.profile_sync.refresh())
 
     def _on_login_failed(self, message: str):
         """Background-task callback for a failed login: restores the
