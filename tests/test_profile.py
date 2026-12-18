@@ -224,3 +224,27 @@ def test_failures_say_what_to_do(data, monkeypatch):
     assert e.value.status == 0
     with pytest.raises(ValueError):
         upkeep_server.set_key("nonsense")
+
+
+class _Deck:
+    def __init__(self, name, deck_id, active=True, commander=None):
+        self.name, self.deck_id, self.active = name, deck_id, active
+        self.commanders = [commander] if commander else []
+
+
+class _Card:
+    name, color_identity = "Ezuri", {"G"}
+
+
+def test_active_decks_are_sent_once(data):
+    profile = Profile()
+    decks = [_Deck("zombies", "z1"), _Deck("Elves", "e1", commander=_Card()), _Deck("Old", "o1", active=False)]
+    listed = profile.decks_to_send(decks)
+    assert listed == [{"name": "Elves", "deck_id": "e1", "commander": "Ezuri", "colors": ["G"]},
+                      {"name": "zombies", "deck_id": "z1", "commander": "", "colors": []}]
+    profile.start({"id": ME, "name": "Ann", "moxfield": ""})
+    profile.take_in({"games": [], "next": 0, "me": {"id": ME, "name": "Ann", "moxfield": ""}, "guests": [],
+                     "offers": [], "hubs": [], "ratings": {}, "decks_sent": listed}, None)
+    assert Profile().decks_to_send(decks) is None  # unchanged: not sent again
+    decks.pop(1)
+    assert len(Profile().decks_to_send(decks)) == 1

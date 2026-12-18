@@ -109,16 +109,25 @@ def sign_in(existing_key: str) -> dict:
     return profile
 
 
-def fetch_news(since: int) -> dict:
+def fetch_news(since: int, decks: list | None = None) -> dict:
     """Everything that may have changed: the games after `since` (the last
-    "next"), your profile, guests, phones and the global ratings."""
+    "next"), your profile, guests, phones and the global ratings. decks:
+    sent first (send_decks), if given."""
+    if decks is not None:
+        send_decks(decks)
     games, more = [], True
     while more:
         page = _as_me("GET", f"/me/games?since={since}")
         games += page["games"]
         since, more = page["next"], page["more"]
     return {"games": games, "next": since, "me": _as_me("GET", "/me"), "ratings": _as_me("GET", "/me/ratings"),
-            **_as_me("GET", "/me/guests"), **_as_me("GET", "/me/hubs")}
+            "decks_sent": decks, **_as_me("GET", "/me/guests"), **_as_me("GET", "/me/hubs")}
+
+
+def send_decks(decks: list):
+    """Your decks ([{"name", "deck_id", "commander", "colors"}]), offered on
+    the phones you approved when you sit down. Replaces the list sent before."""
+    _as_me("PUT", "/me/decks", {"decks": decks})
 
 
 def update_profile(**change):

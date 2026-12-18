@@ -61,7 +61,10 @@ class ProfileSync(QObject):
         self._running, self._again = True, False
         self._last = time.monotonic()
         since = self.profile.last_seen
-        run_in_background(lambda: _try(lambda: upkeep_server.fetch_news(since)), self._tasks, self._on_news)
+        # your active decks, for the phones you approved (only when logged in:
+        # logged out, the list would wrongly be empty)
+        decks = self.profile.decks_to_send(self.app.decks) if self.app.is_logged_in and self.app.decks else None
+        run_in_background(lambda: _try(lambda: upkeep_server.fetch_news(since, decks)), self._tasks, self._on_news)
 
     def _on_news(self, result):
         """Saves what came in — once no dialog is open: one may be changing

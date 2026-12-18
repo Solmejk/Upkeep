@@ -73,8 +73,18 @@ class Profile:
         if news["games"]:
             gt.receive(gt.GameTracker(), news["games"], news["me"]["id"], my_username)
         kept = ("next", "guests", "offers", "hubs", "ratings")
-        self._data = {**news["me"], **{k: news[k] for k in kept}}
+        decks = news["decks_sent"] if news.get("decks_sent") is not None else self._data.get("decks_sent")
+        self._data = {**news["me"], **{k: news[k] for k in kept}, "decks_sent": decks}
         self._save()
+
+    def decks_to_send(self, decks: list) -> list | None:
+        """decks ([Deck], your loaded ones) as the server takes them — your
+        active decks — or None if the server already has that list."""
+        listed = [{"name": d.name, "deck_id": d.deck_id,
+                   "commander": d.commanders[0].name if d.commanders else "",
+                   "colors": sorted(getattr(d.commanders[0], "color_identity", None) or []) if d.commanders else []}
+                  for d in sorted(decks, key=lambda d: d.name.lower()) if d.active and d.deck_id]
+        return None if listed == self._data.get("decks_sent") else listed
 
     # -------------------------------------------------------- global Elo
     def player_rating(self, player: gt.Player) -> dict | None:
