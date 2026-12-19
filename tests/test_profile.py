@@ -6,6 +6,7 @@ import json
 
 import pytest
 
+from models import deck_state
 from models import game_tracker as gt
 from models.profile import Profile
 from core import paths
@@ -150,6 +151,7 @@ def data(tmp_path, monkeypatch):
     monkeypatch.setattr(paths, "GAME_TRACKER_PATH", tmp_path / "game_tracker.json")
     monkeypatch.setattr(paths, "PROFILE_PATH", tmp_path / "profile.json")
     monkeypatch.setattr(paths, "PROFILE_KEY_PATH", tmp_path / "profile_key.bin")
+    monkeypatch.setattr(deck_state, "DECK_STATES_PATH", tmp_path / "deck_states.json")
     monkeypatch.setattr(upkeep_server, "_key_cache", [])
     return tmp_path
 
@@ -253,13 +255,27 @@ def test_failures_say_what_to_do(data, monkeypatch):
 
 
 class _Deck:
-    def __init__(self, name, deck_id, active=True, commander=None):
+    def __init__(self, name, deck_id, active=True, commander=None, partner=None):
         self.name, self.deck_id, self.active = name, deck_id, active
-        self.commanders = [commander] if commander else []
+        self.commanders = [c for c in (commander, partner) if c]
 
 
 class _Card:
     name, color_identity = "Ezuri", {"G"}
+
+
+class _Partner:
+    name, color_identity = "Tymna", {"W", "B"}
+
+
+def test_a_deck_sends_its_partner_and_the_counters_ticked_for_it(data):
+    deck_state.set_counters("e1", ["experience", "nonsense", "poison"])
+    assert deck_state.counters("e1") == ["poison", "experience"]  # known ones, in a fixed order
+    listed = Profile().decks_to_send([_Deck("Elves", "e1", commander=_Card(), partner=_Partner())])
+    assert listed == [{"name": "Elves", "deck_id": "e1", "commander": "Ezuri", "colors": ["B", "G", "W"],
+                       "partner": "Tymna", "counters": ["poison", "experience"]}]
+    deck_state.set_active("e1", False)  # the other settings stay
+    assert deck_state.counters("e1") == ["poison", "experience"]
 
 
 def test_active_decks_are_sent_once(data):

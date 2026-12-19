@@ -130,6 +130,7 @@ class MainWindow(QMainWindow):
         # Card modal — shared by every screen that shows a clickable card
         self.card_modal = CardModal(self.app, self)
         # every card on a deck page is in a deck: no "Used in" there
+        self.deck_detail_screen.shared_settings_changed.connect(self.profile_sync.refresh)  # your phones see it
         self.deck_detail_screen.card_clicked.connect(lambda copies: self.card_modal.show_card(copies, hide={USED_IN}))
         self.deck_detail_screen.tracker_deck_clicked.connect(self._show_tracker_deck)
         self.card_modal.token_printing_changed.connect(self._on_token_printing_changed)

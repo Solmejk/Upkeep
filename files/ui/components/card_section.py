@@ -188,9 +188,36 @@ def build_card_section(name: str, count: int, cards: list[dict], caption_fn, on_
     return section
 
 
+def build_card_grid_section(name: str, count: int, cards: list, on_click, on_hover=None) -> QWidget:
+    """Like build_card_section, but the cards as in the collection: several
+    copies of a card drawn as a stack with their count, a card's versions
+    (printings / finishes) gathered into one stack that opens to show
+    them, and foils with their shimmer and "F" (a CardGridView, as tall as
+    its cards). on_click / on_hover get the card's Copies."""
+    from ui.components.card_grid_view import CardGridView  # (it imports from this package)
+    section = QWidget()
+    layout = QVBoxLayout(section)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(10)
+
+    header_label = QLabel(f"{name} ({count})")
+    header_label.setObjectName("deckSectionHeader")
+    layout.addWidget(header_label)
+
+    grid = CardGridView(cell_width=TILE_WIDTH, stacked=True, grow=True)
+    grid.setObjectName("deckSectionGrid")
+    grid.setCardData(cards)
+    grid.card_clicked.connect(on_click)
+    if on_hover is not None:
+        grid.card_hovered.connect(on_hover)
+    layout.addWidget(grid)
+    return section
+
+
 def rebuild_card_sections(
     sections_layout, cards: list[dict], commander_names: set,
     caption_fn, on_click, color_fn=None, sort_fn=None, on_hover=None, group_by: str = "type",
+    stacked: bool = False,
 ) -> dict[str, QWidget]:
     """Clears `sections_layout` and rebuilds it: groups `cards` by
     `group_by` (one of GROUPINGS; commanders pulled out first via
@@ -199,7 +226,9 @@ def rebuild_card_sections(
 
     sort_fn(cards) -> cards: optional per-bucket sort (e.g. by price)
     applied before building each section; omit to keep the deck's
-    original order. See build_card_section() for the other parameters.
+    original order. stacked: the sections as build_card_grid_section
+    (stacks, foils; caption_fn and color_fn aren't used). See
+    build_card_section() for the other parameters.
     Returns {section name: its widget} — e.g. to scroll to one.
     """
     clear_layout(sections_layout)
@@ -209,8 +238,11 @@ def rebuild_card_sections(
     for bucket_name, bucket_cards in groups.items():
         if sort_fn:
             bucket_cards = sort_fn(bucket_cards)
-        section = build_card_section(bucket_name, copy_count(bucket_cards), bucket_cards,
-                                     caption_fn, on_click, color_fn, on_hover)
+        if stacked:
+            section = build_card_grid_section(bucket_name, copy_count(bucket_cards), bucket_cards, on_click, on_hover)
+        else:
+            section = build_card_section(bucket_name, copy_count(bucket_cards), bucket_cards,
+                                         caption_fn, on_click, color_fn, on_hover)
         sections_layout.addWidget(section)
         sections[bucket_name] = section
     return sections

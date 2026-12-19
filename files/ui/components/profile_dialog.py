@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 from core.text_format import day, plural
 from services import upkeep_server
 from ui import theme
+from ui.components.color_swatches import ColorSwatches
 from ui.components.section_card import SectionCard
 from ui.layout_utils import clear_layout
 
@@ -278,6 +279,9 @@ class ProfileDialog(QDialog):
         else:
             buttons = []
         self._line(card, f"Moxfield username: <b>{shown}</b>", *buttons)
+        self._line(card, f"Your colour on the phone<br><span style='color:{theme.MUTED}'>Your life box's colour at "
+                         "every table; without one, it gets a colour nobody else there has</span>")
+        card.body.addWidget(ColorSwatches(profile.color, self._set_color))
         if profile.has_password:
             self._line(card, "Password: <b>set</b>", ("Change…", self._change_password, True))
         else:
@@ -313,6 +317,9 @@ class ProfileDialog(QDialog):
         name = name.strip()
         if ok and name and name != self._sync.profile.name:
             self._send(lambda: upkeep_server.update_profile(name=name))
+
+    def _set_color(self, color: str):
+        self._send(lambda: upkeep_server.update_profile(color=color))
 
     def _set_moxfield(self, username: str):
         self._send(lambda: upkeep_server.update_profile(moxfield=username))

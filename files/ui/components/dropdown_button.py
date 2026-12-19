@@ -5,6 +5,8 @@ here:
     dropdown_button     — the bare button (icon, menu on click).
     build_sort_button   — Sort: pick one of several sort modes.
     build_filter_button — Filter: switch filters on and off.
+    build_toggles_button — the same for any set of switches (e.g. a deck's
+                           counters on the phone), with set_toggles.
 """
 
 from PySide6.QtCore import QSize
@@ -80,19 +82,41 @@ def build_filter_button(filters: dict, on_changed) -> QToolButton:
     on_changed(key, on): called when a filter is switched. The menu stays
     open while filters are switched. The icon is PRIMARY while any is on,
     MUTED (quiet) while none is."""
-    button = dropdown_button("Filter", "filter.png", _StayOpenMenu)
+    return build_toggles_button("Filter", "filter.png", filters, on_changed)
+
+
+def build_toggles_button(text: str, icon: str, toggles: dict, on_changed, title: str = "") -> QToolButton:
+    """Like build_filter_button, with its own tooltip `text` and `icon`
+    asset; `title`, if given, heads the menu (greyed, not clickable)."""
+    button = dropdown_button(text, icon, _StayOpenMenu)
     menu = button.menu()
-
-    def show_state():
-        on = any(a.isChecked() for a in menu.actions())
-        set_icon_color(button, "filter.png", theme.PRIMARY if on else theme.MUTED)
-
-    for key, (label, on) in filters.items():
+    button.setProperty("toggles_icon", icon)
+    if title:
+        menu.addAction(title).setEnabled(False)
+        menu.addSeparator()
+    for key, (label, on) in toggles.items():
         action = QAction(label, menu)
         action.setCheckable(True)
         action.setChecked(on)
+        action.setData(key)
         action.toggled.connect(lambda checked, k=key: on_changed(k, checked))
-        action.toggled.connect(show_state)
+        action.toggled.connect(lambda _checked: _show_toggles_state(button))
         menu.addAction(action)
-    show_state()
+    _show_toggles_state(button)
     return button
+
+
+def _show_toggles_state(button: QToolButton):
+    on = any(a.isChecked() for a in button.menu().actions() if a.isCheckable())
+    set_icon_color(button, button.property("toggles_icon"), theme.PRIMARY if on else theme.MUTED)
+
+
+def set_toggles(button: QToolButton, keys_on):
+    """Switches a build_toggles_button's entries to `keys_on` (on_changed
+    isn't called: the change came from elsewhere, e.g. another deck)."""
+    for action in button.menu().actions():
+        if action.isCheckable():
+            action.blockSignals(True)
+            action.setChecked(action.data() in keys_on)
+            action.blockSignals(False)
+    _show_toggles_state(button)

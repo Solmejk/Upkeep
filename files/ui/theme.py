@@ -93,6 +93,21 @@ TIER_SILVER = "#B9C1CC"
 TIER_GOLD = "#E3B341"
 TIER_DIAMOND = "#7FD6F2"
 
+# --------------------------------------------- life boxes on the phone
+# The colours of the phone's life boxes, by the name that is saved (your
+# account's colour). The same list as seatColors in the phone app's
+# src/theme.ts — change it in both places.
+SEAT_COLORS = {
+    "blue": "#34507A",
+    "red": "#7A3838",
+    "green": "#3B6542",
+    "purple": "#5A4380",
+    "orange": "#80532E",
+    "teal": "#2C6266",
+    "pink": "#783F63",
+    "yellow": "#6F6430",
+}
+
 # ----------------------------------------------------- derived (don't edit)
 PRIMARY_HOVER = _mix(PRIMARY, PAGE_BG, 0.15)    # a PRIMARY button / bar under the mouse
 PRIMARY_PRESSED = _mix(PRIMARY, PAGE_BG, 0.30)  # a PRIMARY button held down

@@ -643,6 +643,15 @@ QFrame#barDivider { background: @FAINT; border: none; }
 QFrame#stackPopup { background: @SURFACE; border: 1px solid @BORDER; border-radius: 12px; }
 QFrame#stackPopup QListView { background: transparent; border: none; }
 
+/* A deck's sections (card_section.build_card_grid_section): grids as tall as their cards, on the page */
+QListView#deckSectionGrid { background: transparent; border: none; }
+
+/* A life box colour to pick (ColorSwatches): round, outlined when chosen */
+QPushButton#colorSwatch { border: 2px solid transparent; border-radius: 14px; padding: 0; min-width: 0; }
+QPushButton#colorSwatch:checked { border: 2px solid @PRIMARY; }
+QPushButton#colorSwatch:hover { border: 2px solid @MUTED; }
+QPushButton#backButton:checked { background-color: @BORDER; border: 1px solid @PRIMARY; }
+
 /* Game Tracker popouts (TrackerPopout): × in the corner; the sections'
    plain containers stay transparent on the panel */
 QToolButton#popoutClose {

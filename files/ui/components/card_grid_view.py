@@ -4,6 +4,9 @@ one is a virtualized QListView + custom delegate, since a full collection
 can be thousands of cards and building a real widget per card would be
 far too slow/memory-heavy.
 
+grow=True: no scrolling of its own — the grid is as tall as its cards, for
+grids inside a scrolling page (a deck's sections, see card_section).
+
 stacked=True: a tile of more than one copy is drawn as a stack, its
 copy count on a badge (no "3x" before the name), and the versions
 (printings / finishes) of one card are gathered into one CardStack tile;
@@ -347,11 +350,12 @@ class CardGridView(QListView):
     """Virtualized icon-grid view backed by a CollectionModel."""
     
     card_clicked = Signal(object)  # a tile was clicked: its Copies (stacked: a version picked in the popup)
+    card_hovered = Signal(object)  # the mouse moved onto a tile: its (front) Copies, e.g. for a CardPreview
     entry_menu_requested = Signal(object, QPoint)  # right-click: raw entry + global position
 
     def __init__(self, parent=None, cell_width: int = CELL_WIDTH, tint_fn=None, dim_fn=None,
                  stacked: bool = False, group_versions: bool = True, caption_fn=None,
-                 fill_width: bool = False):
+                 fill_width: bool = False, grow: bool = False):
         """cell_width: width of each card cell in pixels (height follows
         from card proportions). tint_fn: optional entry -> QColor | None,
         a translucent status wash over that card's image. dim_fn: optional
@@ -361,9 +365,11 @@ class CardGridView(QListView):
         opened in a popup (see CardStack). caption_fn: optional Copies ->
         str, the caption in place of the card name. fill_width: the cards
         grow (from cell_width, their smallest) so each row fills the width
-        exactly — no empty strip on the right."""
+        exactly — no empty strip on the right. grow: as tall as the cards
+        need, without a scrollbar (the page around it scrolls)."""
         super().__init__(parent)
         self._fill_width = fill_width
+        self._grow = grow
         self._grouped = stacked and group_versions
         self._cell_width = cell_width
         self.setViewMode(QListView.IconMode)
@@ -384,6 +390,10 @@ class CardGridView(QListView):
         self.setItemDelegate(self._delegate)
 
         self.clicked.connect(self._on_clicked)
+        self.entered.connect(self._on_entered)
+        if grow:
+            self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+            self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
 
         # Scroll by pixels, not by rows: per-row scrolling moves 3 whole
         # rows per wheel tick (~1300px with 280px cards).
@@ -408,9 +418,29 @@ class CardGridView(QListView):
 
     def updateGeometries(self):
         """Qt resets the scroll step whenever the layout changes — re-apply
-        ours, so one wheel tick (3 steps) is 3 * SCROLL_STEP pixels."""
+        ours, so one wheel tick (3 steps) is 3 * SCROLL_STEP pixels. grow:
+        the height follows the rows the cards now take."""
         super().updateGeometries()
         self.verticalScrollBar().setSingleStep(SCROLL_STEP)
+        if self._grow:
+            self._fit_height()
+
+    def _fit_height(self):
+        # IconMode puts GRID_SPACING around every cell (see _fit_cells)
+        cells = self.filtered_count()
+        room = self.viewport().width() - GRID_SPACING - 1
+        columns = max(1, room // (self._delegate.cell_width + GRID_SPACING))
+        rows = -(-cells // columns)
+        height = rows * (self._delegate.cell_height + GRID_SPACING) + GRID_SPACING + 2 * self.frameWidth()
+        if height != self.height():
+            self.setFixedHeight(height)
+
+    def wheelEvent(self, event):
+        """grow: the page around it scrolls, not the grid."""
+        if self._grow:
+            event.ignore()
+        else:
+            super().wheelEvent(event)
 
     def indexAt(self, point: QPoint) -> QModelIndex:
         """Qt view API: the card under `point` (viewport coordinates) — only
@@ -467,6 +497,11 @@ class CardGridView(QListView):
             self._open_stack(entry, self.visualRect(index))
         elif entry is not None:
             self.card_clicked.emit(entry)
+
+    def _on_entered(self, index: QModelIndex):
+        entry = index.data(Qt.UserRole)
+        if entry is not None:
+            self.card_hovered.emit(_front(entry))
 
     def _open_stack(self, stack: CardStack, rect: QRect):
         """A stack clicked: its versions in a popup over it; picking one

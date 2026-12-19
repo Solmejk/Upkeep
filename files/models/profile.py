@@ -7,9 +7,26 @@ apart (services.upkeep_server).
 """
 
 from core import cache_io, paths
+from models import deck_state
 from models import game_tracker as gt
 
 MAX_SENT_DECKS = 300  # the server takes at most this many decks per profile
+
+
+def _deck_to_send(deck) -> dict:
+    """One of your decks as the server keeps it for your phones: its first
+    commander, and its commanders' colours; a second commander as "partner" and the counters
+    it uses on the phone (deck_state.counters) only when there are some."""
+    commanders = deck.commanders
+    colors = set().union(*(getattr(c, "color_identity", None) or [] for c in commanders))  # both partners'
+    sent = {"name": deck.name, "deck_id": deck.deck_id,
+            "commander": commanders[0].name if commanders else "", "colors": sorted(colors)}
+    if len(commanders) > 1:
+        sent["partner"] = commanders[1].name
+    counters = deck_state.counters(deck.deck_id)
+    if counters:
+        sent["counters"] = counters
+    return sent
 
 
 class Profile:
@@ -35,6 +52,12 @@ class Profile:
     def moxfield(self) -> str:
         """The Moxfield username shown to others, "" for none."""
         return self._data.get("moxfield", "")
+
+    @property
+    def color(self) -> str:
+        """Your life box's colour at every phone (a name from
+        theme.SEAT_COLORS), "" for none."""
+        return self._data.get("color", "")
 
     @property
     def has_password(self) -> bool:
@@ -85,10 +108,7 @@ class Profile:
     def decks_to_send(self, decks: list) -> list | None:
         """decks ([Deck], your loaded ones) as the server takes them — your
         active decks — or None if the server already has that list."""
-        listed = [{"name": d.name, "deck_id": d.deck_id,
-                   "commander": d.commanders[0].name if d.commanders else "",
-                   "colors": sorted(getattr(d.commanders[0], "color_identity", None) or []) if d.commanders else []}
-                  for d in sorted(decks, key=lambda d: d.name.lower()) if d.active and d.deck_id]
+        listed = [_deck_to_send(d) for d in sorted(decks, key=lambda d: d.name.lower()) if d.active and d.deck_id]
         return None if listed == self._data.get("decks_sent") else listed
 
     def players_to_send(self, tracker, public_decks: dict, is_me) -> list | None:

@@ -23,11 +23,12 @@ from logic import availability
 from logic import deck_stats
 from core.text_format import euro, plural, search_results
 from models import deck_languages
+from models import deck_state
 from models import token_printings
 from ui.components.card_preview import CardPreview
 from ui.components.page_bar import BottomBar, TopBar
-from ui.components.card_section import GROUPINGS, build_card_section, rebuild_card_sections, quantity_caption, type_counts
-from ui.components.dropdown_button import build_sort_button, set_sort_mode
+from ui.components.card_section import GROUPINGS, build_card_grid_section, rebuild_card_sections, quantity_caption, type_counts
+from ui.components.dropdown_button import build_sort_button, build_toggles_button, set_sort_mode, set_toggles
 from ui.components.deck_stats_row import DeckStatsRow
 from ui.components.deck_elo_block import DeckEloBlock
 from ui import theme
@@ -47,6 +48,7 @@ class DeckDetailScreen(QWidget):
     back_requested = Signal()  # emitted when the Back button is clicked
     card_clicked = Signal(object)  # emitted with a card dict when a tile is clicked
     tracker_deck_clicked = Signal(object)  # the Elo block was clicked — the deck's Game Tracker popout
+    shared_settings_changed = Signal()  # active / its phone counters changed: what your phones see of it
 
     def __init__(self, app=None):
         """Builds the (initially empty) screen chrome — back button,
@@ -72,6 +74,12 @@ class DeckDetailScreen(QWidget):
         self.active_toggle = self._top_bar.add(ToggleSwitch())
         self.active_toggle.toggled.connect(self._toggle_active)
         self._sort_btn = self._top_bar.add(build_sort_button(GROUPINGS, self._group_by, self._on_group_by_changed))
+        # The counters the phone's life tracker shows for this deck, even
+        # where they're switched off (e.g. experience for an experience deck)
+        self._counters_btn = self._top_bar.add(build_toggles_button(
+            "Counters on the phone", "heart.png",
+            {key: (label, False) for key, label in deck_state.TRACKER_COUNTERS.items()},
+            self._on_counter_toggled, title="Shown on the phone for this deck"))
         # Card search within this deck (Scryfall syntax)
         self._search = self._top_bar.add(
             SearchBox("Search this deck… e.g. t:creature mv<=2", context_fn=self._search_context))
@@ -159,6 +167,8 @@ class DeckDetailScreen(QWidget):
                                    + f"  ·  {plural(sum(counts.values()), 'card')}")
         self._refresh_language_warning()
         self._refresh_active_button()
+        set_toggles(self._counters_btn, deck_state.counters(deck.deck_id))
+        self._counters_btn.setVisible(bool(deck.deck_id))  # (the phone gets decks by their id)
         self.rebuild_sections()
 
     def _search_context(self) -> dict:
@@ -228,6 +238,17 @@ class DeckDetailScreen(QWidget):
             return
         self.deck.set_active(is_active)
         self.active_label.setText("Active" if is_active else "Archived")
+        self.shared_settings_changed.emit()
+
+    def _on_counter_toggled(self, key: str, on: bool):
+        """A counter ticked / unticked for this deck: saved, and your
+        phones hear of it (shared_settings_changed)."""
+        if not self.deck:
+            return
+        chosen = set(deck_state.counters(self.deck.deck_id))
+        chosen = chosen | {key} if on else chosen - {key}
+        deck_state.set_counters(self.deck.deck_id, list(chosen))
+        self.shared_settings_changed.emit()
 
     def _on_group_by_changed(self, group_by: str):
         """The Sort menu: split the cards by type / mana value / color / tag / mana sources."""
@@ -299,11 +320,11 @@ class DeckDetailScreen(QWidget):
             on_click=self.card_clicked.emit,
             on_hover=self._preview.show_card,
             group_by=self._group_by,
+            stacked=True,  # as in the collection: stacks (basic lands) and foils
         )
         # Tokens the deck makes (Moxfield decks), below the cards — hidden
         # while searching, since the search is over the deck's cards
         tokens = [token_printings.apply(t) for t in self.deck.tokens]  # your default printings
         if tokens and self._search_predicate is None:
-            self._sections_layout.addWidget(build_card_section(
-                "Tokens", len(tokens), tokens, lambda t: as_copies(t).name, self.card_clicked.emit,
-                on_hover=self._preview.show_card))
+            self._sections_layout.addWidget(build_card_grid_section(
+                "Tokens", len(tokens), tokens, self.card_clicked.emit, on_hover=self._preview.show_card))
